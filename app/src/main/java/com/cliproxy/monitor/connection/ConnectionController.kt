@@ -2,7 +2,6 @@ package com.cliproxy.monitor.connection
 
 import com.cliproxy.monitor.network.CliProxyConnectionClient
 import com.cliproxy.monitor.network.ConnectionTestResult
-import com.cliproxy.monitor.network.UnreachableReason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -220,20 +219,11 @@ class ConnectionController(
             detail = "Ensure a management key is configured and management.allow-remote is enabled on the server.",
         )
 
-        is ConnectionTestResult.Unreachable -> {
-            val guidance = when (result.reason) {
-                UnreachableReason.TIMEOUT -> "Timed out reaching ${config.baseUrl()}. Confirm Tailscale is connected on this phone and CLIProxyAPI is running."
-                UnreachableReason.DNS -> "Could not resolve host '${config.host}'. Check the Tailscale IP or MagicDNS name."
-                UnreachableReason.CONNECTION_REFUSED -> "Connection refused at ${config.baseUrl()}. Confirm CLIProxyAPI is listening on port ${config.port}."
-                UnreachableReason.TLS -> "TLS handshake failed with ${config.baseUrl()}. Check whether the server expects HTTP or HTTPS."
-                UnreachableReason.NETWORK -> "Network error reaching ${config.baseUrl()} over Tailscale (${result.detail})."
-            }
-            ConnectionStatusBanner(
-                severity = ConnectionStatusSeverity.ERROR,
-                title = "Server unreachable",
-                detail = guidance,
-            )
-        }
+        is ConnectionTestResult.Unreachable -> ConnectionStatusBanner(
+            severity = ConnectionStatusSeverity.ERROR,
+            title = "Server unreachable",
+            detail = result.reason.userGuidance(config = config, detail = result.detail),
+        )
 
         is ConnectionTestResult.UnexpectedError -> ConnectionStatusBanner(
             severity = ConnectionStatusSeverity.ERROR,
