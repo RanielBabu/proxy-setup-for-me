@@ -14,9 +14,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val appContainer = (application as CLIProxyMonitorApplication).appContainer
         setContent {
             CLIProxyMonitorTheme {
-                CLIProxyMonitorApp()
+                CLIProxyMonitorApp(
+                    shellController = appContainer.shellController,
+                    connectionController = appContainer.connectionController,
+                )
             }
         }
     }
