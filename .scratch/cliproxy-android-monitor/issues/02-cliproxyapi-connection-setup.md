@@ -4,9 +4,9 @@
 
 **Blocked by:** 01: Android app shell and APK build
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The user can edit and save the server address and port.
-- [ ] The user can enter and save the management key using Android secure storage.
-- [ ] The app sends authenticated requests to the configured CLIProxyAPI management API over HTTP.
-- [ ] The app reports invalid credentials and unreachable-server errors clearly.
+- [x] The user can edit and save the server address and port.
+- [x] The user can enter and save the management key using Android secure storage.
+- [x] The app sends authenticated requests to the configured CLIProxyAPI management API over HTTP.
+- [x] The app reports invalid credentials and unreachable-server errors clearly.

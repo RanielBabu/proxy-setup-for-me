@@ -4,7 +4,7 @@
 
 **Blocked by:** 06: Dashboard refresh and cached display
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The app has no UI action that changes CLIProxyAPI configuration, credentials, cooldowns, or account state.
 - [x] Management-key and Tailscale/network failures are distinguishable in the UI.
