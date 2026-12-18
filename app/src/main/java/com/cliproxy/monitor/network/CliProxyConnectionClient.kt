@@ -2,6 +2,8 @@ package com.cliproxy.monitor.network
 
 import com.cliproxy.monitor.connection.ServerConnectionConfig
 import com.cliproxy.monitor.overview.CredentialProvider
+import com.cliproxy.monitor.overview.CodexQuota
+import com.cliproxy.monitor.overview.CodexQuotaWindow
 import com.cliproxy.monitor.overview.ServerHealthSnapshot
 import java.io.IOException
 import java.net.ConnectException
@@ -15,6 +17,8 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.MediaType.Companion.toMediaType
 
 /**
  * Categorized network failure causes when CLIProxyAPI cannot be reached.
@@ -121,12 +125,16 @@ class OkHttpCliProxyApiClient(
         when (val outcome = executeHealthAndCredentialsCheck(config, managementKey)) {
             is CredentialsFetchOutcome.Success -> when (val parsed = parser.parse(outcome.rawBody)) {
                 is CredentialsParseResult.Success -> {
-                    val otherCount = parsed.credentials.count { it.provider is CredentialProvider.OTHER }
+                    val credentials = parsed.credentials.map { credential ->
+                        if (credential.provider != CredentialProvider.CODEX || credential.authIndex.isNullOrBlank()) credential
+                        else credential.copy(codexQuota = fetchCodexQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, accountId = credential.chatgptAccountId))
+                    }
+                    val otherCount = credentials.count { it.provider is CredentialProvider.OTHER }
                     OverviewFetchResult.Success(
                         snapshot = ServerHealthSnapshot(
                             reachable = true,
                             authenticated = true,
-                            credentials = parsed.credentials,
+                            credentials = credentials,
                             otherCredentialCount = otherCount,
                             fetchedAtEpochMs = clock(),
                         ),
@@ -234,6 +242,38 @@ class OkHttpCliProxyApiClient(
         }
     }
 
+    private fun fetchCodexQuota(baseUrl: String, key: String, authIndex: String, accountId: String?): CodexQuota {
+        val headers = linkedMapOf("Authorization" to "Bearer $TOKEN_PLACEHOLDER")
+        accountId?.takeIf { it.isNotBlank() }?.let { headers["ChatGPT-Account-Id"] = it }
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("auth_index", kotlinx.serialization.json.JsonPrimitive(authIndex)); put("method", kotlinx.serialization.json.JsonPrimitive("GET"))
+            put("url", kotlinx.serialization.json.JsonPrimitive(CODEX_USAGE_URL))
+            put("header", kotlinx.serialization.json.buildJsonObject { headers.forEach { (name, value) -> put(name, kotlinx.serialization.json.JsonPrimitive(value)) } })
+        }.toString()
+        val request = Request.Builder().url("$baseUrl/v8/management/requests/api-call")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $key").header("Accept", APPLICATION_JSON).build()
+        return try {
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return CodexQuota(emptyList(), "Quota request failed (HTTP ${response.code})")
+                val outer = kotlinx.serialization.json.Json.parseToJsonElement(response.body?.string().orEmpty()) as? kotlinx.serialization.json.JsonObject
+                    ?: return CodexQuota(emptyList(), "Invalid quota response")
+                val status = (outer["status_code"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                if (status != 200) return CodexQuota(emptyList(), "Upstream quota request unavailable")
+                val innerText = (outer["body"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return CodexQuota(emptyList(), "Quota fields unavailable")
+                val root = kotlinx.serialization.json.Json.parseToJsonElement(innerText) as? kotlinx.serialization.json.JsonObject ?: return CodexQuota(emptyList(), "Quota fields unavailable")
+                val limits = root["rate_limit"] as? kotlinx.serialization.json.JsonObject ?: root
+                val windows = listOf("primary_window" to "5-hour", "secondary_window" to "Weekly").mapNotNull { (field, label) ->
+                    val window = limits[field] as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                    val used = (window["used_percent"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull() ?: return@mapNotNull null
+                    val reset = (window["reset_at"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toLongOrNull()
+                    CodexQuotaWindow(label, (100.0 - used).toInt().coerceIn(0, 100), reset)
+                }
+                CodexQuota(windows, if (windows.isEmpty()) "Quota fields unavailable" else null)
+            }
+        } catch (_: Exception) { CodexQuota(emptyList(), "Quota unavailable") }
+    }
+
     private fun Response.readBodySnippet(): String =
         body?.string()?.trim()?.take(MAX_DETAIL_CHARS).orEmpty()
 
@@ -261,6 +301,8 @@ class OkHttpCliProxyApiClient(
     companion object {
         private const val APPLICATION_JSON = "application/json"
         private const val MAX_DETAIL_CHARS = 240
+        private const val TOKEN_PLACEHOLDER = "\$TOKEN\$"
+        private const val CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
