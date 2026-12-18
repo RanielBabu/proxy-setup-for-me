@@ -312,6 +312,21 @@ private fun CredentialOverviewCard(credential: CredentialCardUiModel) {
                     }
                 }
             }
+            if (credential.provider == CredentialProvider.ANTIGRAVITY) {
+                Text("Gemini quota", style = MaterialTheme.typography.titleSmall)
+                val quota = credential.antigravityQuota
+                if (quota == null || quota.groups.isEmpty()) {
+                    Text(quota?.unavailableReason ?: "Unavailable", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    quota.unavailableReason?.let { Text("Partial data: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    quota.groups.forEach { group ->
+                        Text(group.label, style = MaterialTheme.typography.labelLarge)
+                        MetricRow("Remaining", group.remainingPercent?.let { "$it%" } ?: "Unavailable")
+                        MetricRow("Window", group.window ?: "Unavailable")
+                        MetricRow("Resets", group.resetTime ?: "Unavailable")
+                    }
+                }
+            }
         }
     }
 }

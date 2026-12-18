@@ -4,6 +4,8 @@ import com.cliproxy.monitor.connection.ServerConnectionConfig
 import com.cliproxy.monitor.overview.CredentialProvider
 import com.cliproxy.monitor.overview.CodexQuota
 import com.cliproxy.monitor.overview.CodexQuotaWindow
+import com.cliproxy.monitor.overview.AntigravityQuota
+import com.cliproxy.monitor.overview.AntigravityQuotaGroup
 import com.cliproxy.monitor.overview.ServerHealthSnapshot
 import java.io.IOException
 import java.net.ConnectException
@@ -126,8 +128,13 @@ class OkHttpCliProxyApiClient(
             is CredentialsFetchOutcome.Success -> when (val parsed = parser.parse(outcome.rawBody)) {
                 is CredentialsParseResult.Success -> {
                     val credentials = parsed.credentials.map { credential ->
-                        if (credential.provider != CredentialProvider.CODEX || credential.authIndex.isNullOrBlank()) credential
-                        else credential.copy(codexQuota = fetchCodexQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, accountId = credential.chatgptAccountId))
+                        when {
+                            credential.authIndex.isNullOrBlank() && credential.provider == CredentialProvider.ANTIGRAVITY -> credential.copy(antigravityQuota = AntigravityQuota(emptyList(), "Auth index unavailable"))
+                            credential.authIndex.isNullOrBlank() -> credential
+                            credential.provider == CredentialProvider.CODEX -> credential.copy(codexQuota = fetchCodexQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, accountId = credential.chatgptAccountId))
+                            credential.provider == CredentialProvider.ANTIGRAVITY -> credential.copy(antigravityQuota = fetchAntigravityQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, projectId = credential.projectId))
+                            else -> credential
+                        }
                     }
                     val otherCount = credentials.count { it.provider is CredentialProvider.OTHER }
                     OverviewFetchResult.Success(
@@ -274,6 +281,71 @@ class OkHttpCliProxyApiClient(
         } catch (_: Exception) { CodexQuota(emptyList(), "Quota unavailable") }
     }
 
+    private fun fetchAntigravityQuota(baseUrl: String, key: String, authIndex: String, projectId: String?): AntigravityQuota {
+        if (projectId.isNullOrBlank()) return AntigravityQuota(emptyList(), "Project ID unavailable")
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("auth_index", kotlinx.serialization.json.JsonPrimitive(authIndex))
+            put("method", kotlinx.serialization.json.JsonPrimitive("POST"))
+            put("url", kotlinx.serialization.json.JsonPrimitive(ANTIGRAVITY_QUOTA_URL))
+            put("header", kotlinx.serialization.json.buildJsonObject { put("Content-Type", kotlinx.serialization.json.JsonPrimitive(APPLICATION_JSON)) })
+            put("data", kotlinx.serialization.json.JsonPrimitive(kotlinx.serialization.json.buildJsonObject { put("project", kotlinx.serialization.json.JsonPrimitive(projectId)) }.toString()))
+        }.toString()
+        val request = Request.Builder().url("$baseUrl/v8/management/requests/api-call")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $key").header("Accept", APPLICATION_JSON).build()
+        return try {
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return AntigravityQuota(emptyList(), "Quota request failed (HTTP ${response.code})")
+                val outer = kotlinx.serialization.json.Json.parseToJsonElement(response.body?.string().orEmpty()) as? kotlinx.serialization.json.JsonObject
+                    ?: return AntigravityQuota(emptyList(), "Invalid quota response")
+                val status = (outer["status_code"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                if (status != 200) return AntigravityQuota(emptyList(), "Upstream quota request unavailable")
+                val bodyElement = outer["body"] ?: return AntigravityQuota(emptyList(), "Quota fields unavailable")
+                val root = when (bodyElement) {
+                    is kotlinx.serialization.json.JsonPrimitive -> kotlinx.serialization.json.Json.parseToJsonElement(bodyElement.content) as? kotlinx.serialization.json.JsonObject
+                    is kotlinx.serialization.json.JsonObject -> bodyElement
+                    else -> null
+                } ?: return AntigravityQuota(emptyList(), "Quota fields unavailable")
+                val rawGroups = root["groups"] as? kotlinx.serialization.json.JsonArray
+                    ?: return AntigravityQuota(emptyList(), "Gemini quota groups unavailable")
+                val groups = rawGroups.flatMap { groupElement ->
+                    val group = groupElement as? kotlinx.serialization.json.JsonObject ?: return@flatMap emptyList()
+                    val groupId = (group["displayName"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        ?: (group["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        ?: (group["name"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        ?: ""
+                    val bucketArray = group["buckets"] as? kotlinx.serialization.json.JsonArray ?: return@flatMap emptyList()
+                    val geminiBuckets = bucketArray.mapNotNull { it as? kotlinx.serialization.json.JsonObject }.filter { bucket ->
+                        val bucketId = (bucket["bucketId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            ?: (bucket["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            ?: (bucket["modelId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            ?: ""
+                        bucketId.startsWith("gemini-", ignoreCase = true) || bucketId.startsWith("gemini_", ignoreCase = true)
+                    }
+                    if (geminiBuckets.isEmpty()) return@flatMap emptyList()
+                    geminiBuckets.mapNotNull { bucket ->
+                        val modelId = (bucket["bucketId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            ?: (bucket["id"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            ?: (bucket["modelId"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            ?: groupId.ifBlank { return@mapNotNull null }
+                        val fraction = (bucket["remainingFraction"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toDoubleOrNull()
+                        val remaining = fraction?.takeIf { it in 0.0..1.0 }?.let { (it * 100).toInt() }
+                        val reset = (bucket["resetTime"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            ?: (bucket["reset_time"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        val window = (bucket["window"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                            ?: (bucket["quotaPeriod"] as? kotlinx.serialization.json.JsonPrimitive)?.content
+                        AntigravityQuotaGroup(listOf(groupId, modelId).filter { it.isNotBlank() }.joinToString(" · "), remaining, reset, window)
+                    }
+                }
+                if (groups.isEmpty()) AntigravityQuota(emptyList(), "Gemini quota groups unavailable or response was partial")
+                else AntigravityQuota(
+                    groups,
+                    "Quota fields unavailable".takeIf { groups.any { group -> group.remainingPercent == null } },
+                )
+            }
+        } catch (_: Exception) { AntigravityQuota(emptyList(), "Quota unavailable") }
+    }
+
     private fun Response.readBodySnippet(): String =
         body?.string()?.trim()?.take(MAX_DETAIL_CHARS).orEmpty()
 
@@ -303,6 +375,7 @@ class OkHttpCliProxyApiClient(
         private const val MAX_DETAIL_CHARS = 240
         private const val TOKEN_PLACEHOLDER = "\$TOKEN\$"
         private const val CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
+        private const val ANTIGRAVITY_QUOTA_URL = "https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary"
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
