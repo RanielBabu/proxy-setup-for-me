@@ -6,7 +6,9 @@ import com.cliproxy.monitor.connection.ConnectionController
 import com.cliproxy.monitor.connection.ConnectionRepository
 import com.cliproxy.monitor.connection.SharedPreferencesConnectionSettingsStore
 import com.cliproxy.monitor.network.CliProxyConnectionClient
+import com.cliproxy.monitor.network.CliProxyOverviewClient
 import com.cliproxy.monitor.network.OkHttpCliProxyApiClient
+import com.cliproxy.monitor.overview.DashboardController
 import com.cliproxy.monitor.shell.ShellController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,9 +28,15 @@ class AppContainer(context: Context) {
         )
     }
 
-    val apiClient: CliProxyConnectionClient by lazy {
+    private val okHttpApiClient: OkHttpCliProxyApiClient by lazy {
         OkHttpCliProxyApiClient()
     }
+
+    val apiClient: CliProxyConnectionClient
+        get() = okHttpApiClient
+
+    val overviewClient: CliProxyOverviewClient
+        get() = okHttpApiClient
 
     val shellController: ShellController by lazy {
         ShellController()
@@ -38,6 +46,14 @@ class AppContainer(context: Context) {
         ConnectionController(
             repository = connectionRepository,
             apiClient = apiClient,
+            scope = appScope,
+        )
+    }
+
+    val dashboardController: DashboardController by lazy {
+        DashboardController(
+            repository = connectionRepository,
+            overviewClient = overviewClient,
             scope = appScope,
         )
     }

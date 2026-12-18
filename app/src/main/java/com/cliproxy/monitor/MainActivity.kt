@@ -20,6 +20,7 @@ class MainActivity : ComponentActivity() {
                 CLIProxyMonitorApp(
                     shellController = appContainer.shellController,
                     connectionController = appContainer.connectionController,
+                    dashboardController = appContainer.dashboardController,
                 )
             }
         }

@@ -1,19 +1,13 @@
 package com.cliproxy.monitor.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -34,7 +28,11 @@ import com.cliproxy.monitor.connection.ConnectionSettingsStore
 import com.cliproxy.monitor.connection.SecretStore
 import com.cliproxy.monitor.connection.ServerConnectionConfig
 import com.cliproxy.monitor.network.CliProxyConnectionClient
+import com.cliproxy.monitor.network.CliProxyOverviewClient
 import com.cliproxy.monitor.network.ConnectionTestResult
+import com.cliproxy.monitor.network.OverviewFetchResult
+import com.cliproxy.monitor.overview.DashboardController
+import com.cliproxy.monitor.overview.ServerHealthSnapshot
 import com.cliproxy.monitor.shell.AppDestination
 import com.cliproxy.monitor.shell.ShellController
 import com.cliproxy.monitor.ui.theme.CLIProxyMonitorTheme
@@ -47,9 +45,9 @@ import com.cliproxy.monitor.ui.theme.CLIProxyMonitorTheme
 fun CLIProxyMonitorApp(
     shellController: ShellController = remember { ShellController() },
     connectionController: ConnectionController = rememberPreviewConnectionController(),
+    dashboardController: DashboardController = rememberPreviewDashboardController(),
 ) {
     val shellState by shellController.state.collectAsState()
-    val connectionState by connectionController.state.collectAsState()
 
     BackHandler(enabled = shellState.currentDestination != AppDestination.Dashboard) {
         shellController.navigateBack()
@@ -86,9 +84,8 @@ fun CLIProxyMonitorApp(
 
         when (shellState.currentDestination) {
             AppDestination.Dashboard -> {
-                DashboardPlaceholderContent(
-                    savedBaseUrl = connectionState.savedBaseUrl,
-                    hasSavedConfig = connectionState.hasSavedConfig,
+                DashboardScreen(
+                    controller = dashboardController,
                     onConfigureConnection = {
                         shellController.selectDestination(AppDestination.Connection)
                     },
@@ -106,75 +103,66 @@ fun CLIProxyMonitorApp(
 }
 
 @Composable
-private fun DashboardPlaceholderContent(
-    savedBaseUrl: String?,
-    hasSavedConfig: Boolean,
-    onConfigureConnection: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val summary = if (hasSavedConfig && savedBaseUrl != null) {
-        "Connected target: $savedBaseUrl. Read-only proxy status, provider quota, and usage views will appear here."
-    } else {
-        "Read-only proxy status, provider quota, and usage views will appear here once connected."
-    }
-
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "Dashboard",
-                    style = MaterialTheme.typography.headlineSmall,
-                )
-                Text(
-                    text = summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (!hasSavedConfig) {
-                    Button(onClick = onConfigureConnection) {
-                        Text("Configure Connection")
-                    }
-                }
+private fun rememberPreviewRepository(): ConnectionRepository = remember {
+    ConnectionRepository(
+        settingsStore = object : ConnectionSettingsStore {
+            private var config = ServerConnectionConfig()
+            override fun load(): ServerConnectionConfig = config
+            override fun save(config: ServerConnectionConfig) {
+                this.config = config
             }
-        }
-    }
+        },
+        secretStore = object : SecretStore {
+            private var key: String? = null
+            override fun getManagementKey(): String? = key
+            override fun saveManagementKey(key: String) {
+                this.key = key
+            }
+            override fun clearManagementKey() {
+                key = null
+            }
+        },
+    )
 }
 
 @Composable
 private fun rememberPreviewConnectionController(): ConnectionController {
     val scope = rememberCoroutineScope()
-    return remember(scope) {
+    val repository = rememberPreviewRepository()
+    return remember(scope, repository) {
         ConnectionController(
-            repository = ConnectionRepository(
-                settingsStore = object : ConnectionSettingsStore {
-                    private var config = ServerConnectionConfig()
-                    override fun load(): ServerConnectionConfig = config
-                    override fun save(config: ServerConnectionConfig) {
-                        this.config = config
-                    }
-                },
-                secretStore = object : SecretStore {
-                    private var key: String? = null
-                    override fun getManagementKey(): String? = key
-                    override fun saveManagementKey(key: String) {
-                        this.key = key
-                    }
-                    override fun clearManagementKey() {
-                        key = null
-                    }
-                },
-            ),
+            repository = repository,
             apiClient = object : CliProxyConnectionClient {
                 override suspend fun testConnection(
                     config: ServerConnectionConfig,
                     managementKey: String,
                 ): ConnectionTestResult = ConnectionTestResult.Connected
+            },
+            scope = scope,
+        )
+    }
+}
+
+@Composable
+private fun rememberPreviewDashboardController(): DashboardController {
+    val scope = rememberCoroutineScope()
+    val repository = rememberPreviewRepository()
+    return remember(scope, repository) {
+        DashboardController(
+            repository = repository,
+            overviewClient = object : CliProxyOverviewClient {
+                override suspend fun fetchOverview(
+                    config: ServerConnectionConfig,
+                    managementKey: String,
+                ): OverviewFetchResult = OverviewFetchResult.Success(
+                    ServerHealthSnapshot(
+                        reachable = true,
+                        authenticated = true,
+                        credentials = emptyList(),
+                        otherCredentialCount = 0,
+                        fetchedAtEpochMs = 0L,
+                    ),
+                )
             },
             scope = scope,
         )

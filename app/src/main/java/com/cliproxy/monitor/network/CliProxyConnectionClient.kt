@@ -1,6 +1,8 @@
 package com.cliproxy.monitor.network
 
 import com.cliproxy.monitor.connection.ServerConnectionConfig
+import com.cliproxy.monitor.overview.CredentialProvider
+import com.cliproxy.monitor.overview.ServerHealthSnapshot
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -22,7 +24,15 @@ enum class UnreachableReason {
     DNS,
     CONNECTION_REFUSED,
     TLS,
-    NETWORK,
+    NETWORK;
+
+    fun userGuidance(config: ServerConnectionConfig, detail: String): String = when (this) {
+        TIMEOUT -> "Timed out reaching ${config.baseUrl()}. Confirm Tailscale is connected on this phone and CLIProxyAPI is running."
+        DNS -> "Could not resolve host '${config.host}'. Check the Tailscale IP or MagicDNS name."
+        CONNECTION_REFUSED -> "Connection refused at ${config.baseUrl()}. Confirm CLIProxyAPI is listening on port ${config.port}."
+        TLS -> "TLS handshake failed with ${config.baseUrl()}. Check whether the server expects HTTP or HTTPS."
+        NETWORK -> "Network error reaching ${config.baseUrl()} over Tailscale ($detail)."
+    }
 }
 
 /**
@@ -62,29 +72,105 @@ interface CliProxyConnectionClient {
 }
 
 /**
- * OkHttp-backed [CliProxyConnectionClient] verifying `/healthz` liveness and
- * authenticated `/v8/management/credentials` access.
+ * OkHttp-backed client verifying `/healthz` liveness and querying authenticated
+ * `/v8/management/credentials` access.
  */
 class OkHttpCliProxyApiClient(
     private val httpClient: OkHttpClient = defaultHttpClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-) : CliProxyConnectionClient {
+    private val parser: CredentialsResponseParser = CredentialsResponseParser(),
+    private val clock: () -> Long = { System.currentTimeMillis() },
+) : CliProxyConnectionClient, CliProxyOverviewClient {
+
+    private sealed interface CredentialsFetchOutcome {
+        data class Success(val rawBody: String) : CredentialsFetchOutcome
+        data class InvalidCredentials(val statusCode: Int, val detail: String) : CredentialsFetchOutcome
+        data class ManagementUnavailable(val statusCode: Int, val detail: String) : CredentialsFetchOutcome
+        data class HttpError(val detail: String) : CredentialsFetchOutcome
+        data class Unreachable(val reason: UnreachableReason, val detail: String) : CredentialsFetchOutcome
+    }
 
     override suspend fun testConnection(
         config: ServerConnectionConfig,
         managementKey: String,
     ): ConnectionTestResult = withContext(ioDispatcher) {
-        val baseUrl = config.baseUrl()
-
-        val healthResult = checkHealthz(baseUrl)
-        if (healthResult != null) {
-            return@withContext healthResult
+        when (val outcome = executeHealthAndCredentialsCheck(config, managementKey)) {
+            is CredentialsFetchOutcome.Success -> ConnectionTestResult.Connected
+            is CredentialsFetchOutcome.InvalidCredentials -> ConnectionTestResult.InvalidCredentials(
+                statusCode = outcome.statusCode,
+                detail = outcome.detail,
+            )
+            is CredentialsFetchOutcome.ManagementUnavailable -> ConnectionTestResult.ManagementUnavailable(
+                statusCode = outcome.statusCode,
+                detail = outcome.detail,
+            )
+            is CredentialsFetchOutcome.HttpError -> ConnectionTestResult.UnexpectedError(
+                detail = outcome.detail,
+            )
+            is CredentialsFetchOutcome.Unreachable -> ConnectionTestResult.Unreachable(
+                reason = outcome.reason,
+                detail = outcome.detail,
+            )
         }
-
-        checkManagementCredentials(baseUrl, managementKey)
     }
 
-    private fun checkHealthz(baseUrl: String): ConnectionTestResult? {
+    override suspend fun fetchOverview(
+        config: ServerConnectionConfig,
+        managementKey: String,
+    ): OverviewFetchResult = withContext(ioDispatcher) {
+        when (val outcome = executeHealthAndCredentialsCheck(config, managementKey)) {
+            is CredentialsFetchOutcome.Success -> when (val parsed = parser.parse(outcome.rawBody)) {
+                is CredentialsParseResult.Success -> {
+                    val otherCount = parsed.credentials.count { it.provider is CredentialProvider.OTHER }
+                    OverviewFetchResult.Success(
+                        snapshot = ServerHealthSnapshot(
+                            reachable = true,
+                            authenticated = true,
+                            credentials = parsed.credentials,
+                            otherCredentialCount = otherCount,
+                            fetchedAtEpochMs = clock(),
+                        ),
+                    )
+                }
+                is CredentialsParseResult.Failure -> OverviewFetchResult.InvalidResponse(
+                    serverReachable = true,
+                    detail = parsed.detail,
+                )
+            }
+            is CredentialsFetchOutcome.InvalidCredentials -> OverviewFetchResult.InvalidCredentials(
+                serverReachable = true,
+                statusCode = outcome.statusCode,
+                detail = outcome.detail,
+            )
+            is CredentialsFetchOutcome.ManagementUnavailable -> OverviewFetchResult.ManagementUnavailable(
+                serverReachable = true,
+                statusCode = outcome.statusCode,
+                detail = outcome.detail,
+            )
+            is CredentialsFetchOutcome.HttpError -> OverviewFetchResult.InvalidResponse(
+                serverReachable = true,
+                detail = outcome.detail,
+            )
+            is CredentialsFetchOutcome.Unreachable -> OverviewFetchResult.Unreachable(
+                reason = outcome.reason,
+                detail = outcome.detail,
+            )
+        }
+    }
+
+    private fun executeHealthAndCredentialsCheck(
+        config: ServerConnectionConfig,
+        managementKey: String,
+    ): CredentialsFetchOutcome {
+        val baseUrl = config.baseUrl()
+        val healthFailure = checkHealthz(baseUrl)
+        if (healthFailure != null) {
+            return healthFailure
+        }
+        return fetchManagementCredentials(baseUrl, managementKey)
+    }
+
+    private fun checkHealthz(baseUrl: String): CredentialsFetchOutcome? {
         val request = Request.Builder()
             .url("$baseUrl/healthz")
             .get()
@@ -97,20 +183,20 @@ class OkHttpCliProxyApiClient(
                     null
                 } else {
                     val snippet = response.readBodySnippet()
-                    ConnectionTestResult.UnexpectedError(
+                    CredentialsFetchOutcome.HttpError(
                         detail = formatHttpDetail("Health check failed (HTTP ${response.code})", snippet),
                     )
                 }
             }
         } catch (e: IOException) {
-            e.toUnreachableResult()
+            e.toUnreachableOutcome()
         }
     }
 
-    private fun checkManagementCredentials(
+    private fun fetchManagementCredentials(
         baseUrl: String,
         managementKey: String,
-    ): ConnectionTestResult {
+    ): CredentialsFetchOutcome {
         val request = Request.Builder()
             .url("$baseUrl/v8/management/credentials")
             .get()
@@ -120,30 +206,31 @@ class OkHttpCliProxyApiClient(
 
         return try {
             httpClient.newCall(request).execute().use { response ->
-                val snippet = response.readBodySnippet()
+                val rawBody = response.body?.string().orEmpty()
+                val snippet = rawBody.trim().take(MAX_DETAIL_CHARS)
                 when {
-                    response.isSuccessful -> ConnectionTestResult.Connected
+                    response.isSuccessful -> CredentialsFetchOutcome.Success(rawBody)
                     response.code == 401 || response.code == 403 -> {
-                        ConnectionTestResult.InvalidCredentials(
+                        CredentialsFetchOutcome.InvalidCredentials(
                             statusCode = response.code,
                             detail = snippet.ifEmpty { "HTTP ${response.code}" },
                         )
                     }
                     response.code == 404 -> {
-                        ConnectionTestResult.ManagementUnavailable(
+                        CredentialsFetchOutcome.ManagementUnavailable(
                             statusCode = response.code,
                             detail = snippet.ifEmpty { "HTTP 404 Not Found" },
                         )
                     }
                     else -> {
-                        ConnectionTestResult.UnexpectedError(
+                        CredentialsFetchOutcome.HttpError(
                             detail = formatHttpDetail("Management API returned HTTP ${response.code}", snippet),
                         )
                     }
                 }
             }
         } catch (e: IOException) {
-            e.toUnreachableResult()
+            e.toUnreachableOutcome()
         }
     }
 
@@ -153,7 +240,7 @@ class OkHttpCliProxyApiClient(
     private fun formatHttpDetail(prefix: String, snippet: String): String =
         if (snippet.isNotEmpty()) "$prefix: $snippet" else prefix
 
-    private fun IOException.toUnreachableResult(): ConnectionTestResult.Unreachable {
+    private fun IOException.toUnreachableOutcome(): CredentialsFetchOutcome.Unreachable {
         val reason = when {
             this is SocketTimeoutException -> UnreachableReason.TIMEOUT
             this is UnknownHostException -> UnreachableReason.DNS
@@ -165,7 +252,7 @@ class OkHttpCliProxyApiClient(
             cause is SSLException -> UnreachableReason.TLS
             else -> UnreachableReason.NETWORK
         }
-        return ConnectionTestResult.Unreachable(
+        return CredentialsFetchOutcome.Unreachable(
             reason = reason,
             detail = message ?: javaClass.simpleName,
         )
