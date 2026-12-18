@@ -46,6 +46,7 @@ data class CredentialCardUiModel(
     val chatgptAccountId: String? = null,
     val planType: String? = null,
     val codexQuota: CodexQuota? = null,
+    val antigravityQuota: AntigravityQuota? = null,
 )
 
 /**
@@ -246,6 +247,7 @@ private fun CredentialOverview.toCardUiModel(): CredentialCardUiModel {
         chatgptAccountId = chatgptAccountId,
         planType = planType,
         codexQuota = codexQuota,
+        antigravityQuota = antigravityQuota,
     )
 }
 
