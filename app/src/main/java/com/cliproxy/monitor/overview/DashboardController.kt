@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import com.cliproxy.monitor.overview.CodexQuota
+import kotlinx.serialization.Serializable
 
 /**
  * High-level lifecycle status of the Dashboard overview.
@@ -34,6 +35,7 @@ data class DashboardErrorBanner(
 /**
  * Display-ready model for a Codex or Antigravity credential card.
  */
+@Serializable
 data class CredentialCardUiModel(
     val provider: CredentialProvider,
     val providerLabel: String,
@@ -60,6 +62,7 @@ data class DashboardUiState(
     val isReachable: Boolean? = null,
     val isAuthenticated: Boolean? = null,
     val lastSuccessfulRefreshEpochMs: Long? = null,
+    val isStale: Boolean = false,
     val credentials: List<CredentialCardUiModel> = emptyList(),
     val otherCredentialCount: Int = 0,
     val errorBanner: DashboardErrorBanner? = null,
@@ -72,6 +75,7 @@ class DashboardController(
     private val repository: ConnectionRepository,
     private val overviewClient: CliProxyOverviewClient,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val cache: DashboardCache = EmptyDashboardCache,
     private val scope: CoroutineScope,
 ) {
     private val _state = MutableStateFlow(loadInitialState())
@@ -102,6 +106,7 @@ class DashboardController(
                 serverBaseUrl = config.baseUrl(),
                 isRefreshing = true,
                 errorBanner = null,
+                isStale = false,
             )
         }
 
@@ -113,6 +118,7 @@ class DashboardController(
 
     private fun loadInitialState(): DashboardUiState {
         val stored = repository.load()
+        val cached = cache.load()
         return if (!stored.isConfigured) {
             DashboardUiState(
                 status = DashboardStatus.UNCONFIGURED,
@@ -124,7 +130,14 @@ class DashboardController(
                 status = DashboardStatus.IDLE,
                 isConfigured = true,
                 serverBaseUrl = stored.config.baseUrl(),
-            )
+            ).let { initial -> cached?.let { snapshot -> initial.copy(
+                isReachable = snapshot.isReachable,
+                isAuthenticated = snapshot.isAuthenticated,
+                lastSuccessfulRefreshEpochMs = snapshot.lastSuccessfulRefreshEpochMs,
+                credentials = snapshot.credentials,
+                otherCredentialCount = snapshot.otherCredentialCount,
+                isStale = true,
+            ) } ?: initial }
         }
     }
 
@@ -154,8 +167,10 @@ class DashboardController(
                         credentials = cards,
                         otherCredentialCount = snapshot.otherCredentialCount,
                         errorBanner = null,
+                        isStale = false,
                     )
                 }
+                cache.save(_state.value.toCacheSnapshot())
             }
 
             is OverviewFetchResult.InvalidCredentials -> {
@@ -163,8 +178,9 @@ class DashboardController(
                     it.copy(
                         status = DashboardStatus.ERROR,
                         isRefreshing = false,
-                        isReachable = result.serverReachable,
-                        isAuthenticated = false,
+                        isReachable = if (it.lastSuccessfulRefreshEpochMs == null) result.serverReachable else it.isReachable,
+                        isAuthenticated = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isAuthenticated,
+                        isStale = it.lastSuccessfulRefreshEpochMs != null,
                         errorBanner = DashboardErrorBanner(
                             title = "Authentication failed (HTTP ${result.statusCode})",
                             detail = "Server is reachable, but the management key was rejected. Update the key in Connection settings.",
@@ -178,8 +194,9 @@ class DashboardController(
                     it.copy(
                         status = DashboardStatus.ERROR,
                         isRefreshing = false,
-                        isReachable = result.serverReachable,
-                        isAuthenticated = false,
+                        isReachable = if (it.lastSuccessfulRefreshEpochMs == null) result.serverReachable else it.isReachable,
+                        isAuthenticated = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isAuthenticated,
+                        isStale = it.lastSuccessfulRefreshEpochMs != null,
                         errorBanner = DashboardErrorBanner(
                             title = "Management API unavailable (HTTP ${result.statusCode})",
                             detail = "Server is reachable, but /v8/management/credentials returned ${result.statusCode}. Check management.allow-remote.",
@@ -193,8 +210,9 @@ class DashboardController(
                     it.copy(
                         status = DashboardStatus.ERROR,
                         isRefreshing = false,
-                        isReachable = false,
-                        isAuthenticated = false,
+                        isReachable = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isReachable,
+                        isAuthenticated = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isAuthenticated,
+                        isStale = it.lastSuccessfulRefreshEpochMs != null,
                         errorBanner = DashboardErrorBanner(
                             title = "Server unreachable",
                             detail = result.reason.userGuidance(config = config, detail = result.detail),
@@ -208,8 +226,9 @@ class DashboardController(
                     it.copy(
                         status = DashboardStatus.ERROR,
                         isRefreshing = false,
-                        isReachable = result.serverReachable,
-                        isAuthenticated = false,
+                        isReachable = if (it.lastSuccessfulRefreshEpochMs == null) result.serverReachable else it.isReachable,
+                        isAuthenticated = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isAuthenticated,
+                        isStale = it.lastSuccessfulRefreshEpochMs != null,
                         errorBanner = DashboardErrorBanner(
                             title = "Unexpected server response",
                             detail = result.detail,

@@ -191,6 +191,34 @@ class DashboardControllerTest {
         assertTrue(unreachableState.errorBanner!!.detail.contains("Tailscale", ignoreCase = true))
     }
 
+    @Test
+    fun `failed refresh preserves last successful dashboard data and marks it stale`() = runTest {
+        val repository = configuredRepository()
+        val snapshot = ServerHealthSnapshot(
+            reachable = true,
+            authenticated = true,
+            credentials = listOf(CredentialOverview(
+                provider = CredentialProvider.CODEX,
+                accountIdentity = "cached@example.com",
+                availability = CredentialAvailability.AVAILABLE,
+            )),
+            otherCredentialCount = 0,
+            fetchedAtEpochMs = 10L,
+        )
+        val client = FakeOverviewClient(OverviewFetchResult.Success(snapshot))
+        val cache = InMemoryDashboardCache
+        val controller = DashboardController(repository, client, clock = { 20L }, cache = cache, scope = this)
+        controller.refresh()
+        advanceUntilIdle()
+        client.nextResult = OverviewFetchResult.Unreachable(UnreachableReason.NETWORK, "offline")
+        controller.refresh()
+        advanceUntilIdle()
+
+        assertEquals("cached@example.com", controller.state.value.credentials.single().accountIdentityLabel)
+        assertEquals(20L, controller.state.value.lastSuccessfulRefreshEpochMs)
+        assertTrue(controller.state.value.isStale)
+    }
+
     private fun configuredRepository(): ConnectionRepository = ConnectionRepository(
         settingsStore = FakeSettingsStore(
             ServerConnectionConfig(
