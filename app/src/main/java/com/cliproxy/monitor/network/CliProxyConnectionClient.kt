@@ -129,6 +129,7 @@ class OkHttpCliProxyApiClient(
                 is CredentialsParseResult.Success -> {
                     val credentials = parsed.credentials.map { credential ->
                         when {
+                            credential.authIndex.isNullOrBlank() && credential.provider == CredentialProvider.ANTIGRAVITY -> credential.copy(antigravityQuota = AntigravityQuota(emptyList(), "Auth index unavailable"))
                             credential.authIndex.isNullOrBlank() -> credential
                             credential.provider == CredentialProvider.CODEX -> credential.copy(codexQuota = fetchCodexQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, accountId = credential.chatgptAccountId))
                             credential.provider == CredentialProvider.ANTIGRAVITY -> credential.copy(antigravityQuota = fetchAntigravityQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, projectId = credential.projectId))
