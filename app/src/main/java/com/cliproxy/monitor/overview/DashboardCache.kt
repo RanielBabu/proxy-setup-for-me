@@ -8,6 +8,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable
 data class DashboardCacheSnapshot(
+    val serverBaseUrl: String,
     val isReachable: Boolean?,
     val isAuthenticated: Boolean?,
     val lastSuccessfulRefreshEpochMs: Long,
@@ -43,7 +44,8 @@ object EmptyDashboardCache : DashboardCache {
     override fun save(snapshot: DashboardCacheSnapshot) = Unit
 }
 
-internal fun DashboardUiState.toCacheSnapshot() = DashboardCacheSnapshot(
+internal fun DashboardUiState.toCacheSnapshot(serverBaseUrl: String) = DashboardCacheSnapshot(
+    serverBaseUrl = serverBaseUrl,
     isReachable = isReachable,
     isAuthenticated = isAuthenticated,
     lastSuccessfulRefreshEpochMs = requireNotNull(lastSuccessfulRefreshEpochMs),

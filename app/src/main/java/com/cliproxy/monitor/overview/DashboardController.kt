@@ -118,7 +118,8 @@ class DashboardController(
 
     private fun loadInitialState(): DashboardUiState {
         val stored = repository.load()
-        val cached = cache.load()
+        val serverBaseUrl = stored.config.baseUrl()
+        val cached = cache.load()?.takeIf { it.serverBaseUrl == serverBaseUrl }
         return if (!stored.isConfigured) {
             DashboardUiState(
                 status = DashboardStatus.UNCONFIGURED,
@@ -129,7 +130,7 @@ class DashboardController(
             DashboardUiState(
                 status = DashboardStatus.IDLE,
                 isConfigured = true,
-                serverBaseUrl = stored.config.baseUrl(),
+                serverBaseUrl = serverBaseUrl,
             ).let { initial -> cached?.let { snapshot -> initial.copy(
                 isReachable = snapshot.isReachable,
                 isAuthenticated = snapshot.isAuthenticated,
@@ -170,7 +171,7 @@ class DashboardController(
                         isStale = false,
                     )
                 }
-                cache.save(_state.value.toCacheSnapshot())
+                cache.save(_state.value.toCacheSnapshot(config.baseUrl()))
             }
 
             is OverviewFetchResult.InvalidCredentials -> {

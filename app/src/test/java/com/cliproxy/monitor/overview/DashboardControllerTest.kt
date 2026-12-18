@@ -219,6 +219,46 @@ class DashboardControllerTest {
         assertTrue(controller.state.value.isStale)
     }
 
+    @Test
+    fun `cached dashboard data from another server is not shown`() = runTest {
+        val cache = InMemoryDashboardCache
+        cache.save(
+            DashboardCacheSnapshot(
+                serverBaseUrl = "http://old-server:8317",
+                isReachable = true,
+                isAuthenticated = true,
+                lastSuccessfulRefreshEpochMs = 10L,
+                credentials = listOf(
+                    CredentialCardUiModel(
+                        provider = CredentialProvider.CODEX,
+                        providerLabel = "Codex",
+                        statusLabel = "ready",
+                        availability = CredentialAvailability.AVAILABLE,
+                        availabilityLabel = "Available",
+                        accountIdentityLabel = "old@example.com",
+                    ),
+                ),
+                otherCredentialCount = 0,
+            ),
+        )
+        val newServer = ConnectionRepository(
+            settingsStore = FakeSettingsStore(
+                ServerConnectionConfig(
+                    scheme = ConnectionScheme.HTTP,
+                    host = "100.98.138.77",
+                    port = 8317,
+                ),
+            ),
+            secretStore = FakeSecretStore("valid-key"),
+        )
+
+        val controller = DashboardController(newServer, FakeOverviewClient(), cache = cache, scope = this)
+
+        assertTrue(controller.state.value.credentials.isEmpty())
+        assertFalse(controller.state.value.isStale)
+        assertNull(controller.state.value.lastSuccessfulRefreshEpochMs)
+    }
+
     private fun configuredRepository(): ConnectionRepository = ConnectionRepository(
         settingsStore = FakeSettingsStore(
             ServerConnectionConfig(
