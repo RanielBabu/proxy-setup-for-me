@@ -174,7 +174,8 @@ class ConnectionControllerTest {
 
         val banner = controller.state.value.statusMessage
         assertEquals(ConnectionStatusSeverity.ERROR, banner?.severity)
-        assertTrue(banner?.detail?.contains("allow-remote", ignoreCase = true) == true)
+        assertTrue(banner?.detail?.contains("route is unavailable", ignoreCase = true) == true)
+        assertTrue(banner?.detail?.contains("remote management", ignoreCase = true) == true)
     }
 
     @Test

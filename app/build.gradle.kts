@@ -32,12 +32,6 @@ val hasEnvSigning = listOf(
     envKeyPassword,
 ).all { it != null }
 
-val useAutoLocalKeystore = !hasPropertiesSigning && !hasEnvSigning
-val localKeystoreFile = layout.buildDirectory.file("signing/local-release.jks").get().asFile
-val localStorePassword = "cliproxy-local-release"
-val localKeyAlias = "cliproxy-release"
-val localKeyPassword = "cliproxy-local-release"
-
 android {
     namespace = "com.cliproxy.monitor"
     compileSdk = 35
@@ -50,27 +44,19 @@ android {
         versionName = "0.1.0"
     }
 
-    signingConfigs {
-        create("release") {
-            when {
-                hasPropertiesSigning -> {
-                    val configuredPath = keystoreProperties.getProperty("storeFile")
-                    storeFile = rootProject.file(configuredPath)
+    if (hasPropertiesSigning || hasEnvSigning) {
+        signingConfigs {
+            create("release") {
+                if (hasPropertiesSigning) {
+                    storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
                     storePassword = keystoreProperties.getProperty("storePassword")
                     keyAlias = keystoreProperties.getProperty("keyAlias")
                     keyPassword = keystoreProperties.getProperty("keyPassword")
-                }
-                hasEnvSigning -> {
+                } else {
                     storeFile = file(checkNotNull(envKeystorePath))
                     storePassword = checkNotNull(envKeystorePassword)
                     keyAlias = checkNotNull(envKeyAlias)
                     keyPassword = checkNotNull(envKeyPassword)
-                }
-                else -> {
-                    storeFile = localKeystoreFile
-                    storePassword = localStorePassword
-                    keyAlias = localKeyAlias
-                    keyPassword = localKeyPassword
                 }
             }
         }
@@ -79,7 +65,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (hasPropertiesSigning || hasEnvSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -100,47 +88,6 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
-    }
-}
-
-if (useAutoLocalKeystore) {
-    val ensureLocalReleaseKeystore by tasks.registering {
-        val keystoreOutput = localKeystoreFile
-        outputs.file(keystoreOutput)
-        doLast {
-            if (!keystoreOutput.exists()) {
-                keystoreOutput.parentFile.mkdirs()
-                val javaHome = System.getenv("JAVA_HOME")?.takeIf { it.isNotBlank() }
-                    ?: System.getProperty("java.home")
-                val isWindows = System.getProperty("os.name").lowercase().contains("win")
-                val keytoolName = if (isWindows) "keytool.exe" else "keytool"
-                val keytool = File(javaHome, "bin/$keytoolName")
-                val process = ProcessBuilder(
-                    keytool.absolutePath,
-                    "-genkeypair",
-                    "-v",
-                    "-keystore", keystoreOutput.absolutePath,
-                    "-storepass", localStorePassword,
-                    "-alias", localKeyAlias,
-                    "-keypass", localKeyPassword,
-                    "-keyalg", "RSA",
-                    "-keysize", "2048",
-                    "-validity", "3650",
-                    "-dname", "CN=CLIProxy Monitor Local, OU=Mobile, O=CLIProxy, L=Local, ST=Local, C=US",
-                ).redirectErrorStream(true).start()
-                val output = process.inputStream.bufferedReader().readText()
-                val exitCode = process.waitFor()
-                if (exitCode != 0) {
-                    throw GradleException("Failed to generate local release keystore (exit=$exitCode):\n$output")
-                }
-            }
-        }
-    }
-
-    tasks.configureEach {
-        if (name == "validateSigningRelease" || name == "packageRelease" || name == "signReleaseBundle") {
-            dependsOn(ensureLocalReleaseKeystore)
-        }
     }
 }
 
