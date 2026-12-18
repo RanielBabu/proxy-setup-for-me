@@ -63,7 +63,11 @@ data class CredentialOverview(
     val projectId: String? = null,
     val chatgptAccountId: String? = null,
     val planType: String? = null,
+    val codexQuota: CodexQuota? = null,
 )
+
+data class CodexQuota(val windows: List<CodexQuotaWindow>, val unavailableReason: String? = null)
+data class CodexQuotaWindow(val label: String, val remainingPercent: Int, val resetsAtEpochSeconds: Long?)
 
 /**
  * Point-in-time server liveness, authentication, and credential overview snapshot.

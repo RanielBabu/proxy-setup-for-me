@@ -299,6 +299,19 @@ private fun CredentialOverviewCard(credential: CredentialCardUiModel) {
             credential.planType?.let { planType ->
                 MetricRow(label = "Plan", value = planType)
             }
+            if (credential.provider == CredentialProvider.CODEX) {
+                Text("Codex quota", style = MaterialTheme.typography.titleSmall)
+                val quota = credential.codexQuota
+                if (quota == null || quota.windows.isEmpty()) {
+                    Text(quota?.unavailableReason ?: "Unavailable", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    quota.windows.forEach { window ->
+                        val reset = window.resetsAtEpochSeconds?.let { formatResetTimestamp(it) } ?: "Unavailable"
+                        MetricRow("${window.label} remaining", "${window.remainingPercent}%")
+                        MetricRow("Resets", reset)
+                    }
+                }
+            }
         }
     }
 }
@@ -369,6 +382,9 @@ private fun formatRefreshTimestamp(epochMs: Long?): String {
         .withZone(ZoneId.systemDefault())
     return formatter.format(Instant.ofEpochMilli(epochMs))
 }
+
+private fun formatResetTimestamp(epochSeconds: Long): String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    .withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(epochSeconds))
 
 @Preview(showBackground = true)
 @Composable

@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.cliproxy.monitor.overview.CodexQuota
 
 /**
  * High-level lifecycle status of the Dashboard overview.
@@ -44,6 +45,7 @@ data class CredentialCardUiModel(
     val projectId: String? = null,
     val chatgptAccountId: String? = null,
     val planType: String? = null,
+    val codexQuota: CodexQuota? = null,
 )
 
 /**
@@ -243,6 +245,7 @@ private fun CredentialOverview.toCardUiModel(): CredentialCardUiModel {
         projectId = projectId,
         chatgptAccountId = chatgptAccountId,
         planType = planType,
+        codexQuota = codexQuota,
     )
 }
 

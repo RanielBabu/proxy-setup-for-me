@@ -4,10 +4,10 @@
 
 **Blocked by:** 03: Server health and credential overview
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The app identifies Codex credentials from the management credential list.
-- [ ] The app queries each account's Codex usage through the credential-aware management API flow.
-- [ ] The app displays available quota windows, remaining percentage or equivalent, and reset time.
-- [ ] Internal upstream endpoint changes, missing fields, and failed queries result in a clear unavailable state.
-- [ ] The quota query does not invoke inference or clear CLIProxyAPI cooldown state.
+- [x] The app identifies Codex credentials from the management credential list.
+- [x] The app queries each account's Codex usage through the credential-aware management API flow.
+- [x] The app displays available quota windows, remaining percentage or equivalent, and reset time.
+- [x] Internal upstream endpoint changes, missing fields, and failed queries result in a clear unavailable state.
+- [x] The quota query does not invoke inference or clear CLIProxyAPI cooldown state.
