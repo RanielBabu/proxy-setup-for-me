@@ -243,7 +243,7 @@ private fun EmptyCredentialsCard(status: DashboardStatus) {
     val message = when (status) {
         DashboardStatus.REFRESHING -> "Loading credentials from management API..."
         DashboardStatus.ERROR -> "Credential list unavailable until the connection error above is resolved."
-        else -> "Codex and Antigravity usage is unavailable because no credentials were reported."
+        else -> "Codex and Gemini quota data is unavailable because no credentials were reported."
     }
 
     Card(

@@ -257,11 +257,8 @@ class OkHttpCliProxyApiClient(
             put("url", kotlinx.serialization.json.JsonPrimitive(CODEX_USAGE_URL))
             put("header", kotlinx.serialization.json.buildJsonObject { headers.forEach { (name, value) -> put(name, kotlinx.serialization.json.JsonPrimitive(value)) } })
         }.toString()
-        val request = Request.Builder().url("$baseUrl/v8/management/requests/api-call")
-            .post(body.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $key").header("Accept", APPLICATION_JSON).build()
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            executeQuotaApiCall(baseUrl, key, body) { response ->
                 if (!response.isSuccessful) return CodexQuota(emptyList(), "Quota request failed (HTTP ${response.code})")
                 val outer = kotlinx.serialization.json.Json.parseToJsonElement(response.body?.string().orEmpty()) as? kotlinx.serialization.json.JsonObject
                     ?: return CodexQuota(emptyList(), "Invalid quota response")
@@ -290,11 +287,8 @@ class OkHttpCliProxyApiClient(
             put("header", kotlinx.serialization.json.buildJsonObject { put("Content-Type", kotlinx.serialization.json.JsonPrimitive(APPLICATION_JSON)) })
             put("data", kotlinx.serialization.json.JsonPrimitive(kotlinx.serialization.json.buildJsonObject { put("project", kotlinx.serialization.json.JsonPrimitive(projectId)) }.toString()))
         }.toString()
-        val request = Request.Builder().url("$baseUrl/v8/management/requests/api-call")
-            .post(body.toRequestBody("application/json".toMediaType()))
-            .header("Authorization", "Bearer $key").header("Accept", APPLICATION_JSON).build()
         return try {
-            httpClient.newCall(request).execute().use { response ->
+            executeQuotaApiCall(baseUrl, key, body) { response ->
                 if (!response.isSuccessful) return AntigravityQuota(emptyList(), "Quota request failed (HTTP ${response.code})")
                 val outer = kotlinx.serialization.json.Json.parseToJsonElement(response.body?.string().orEmpty()) as? kotlinx.serialization.json.JsonObject
                     ?: return AntigravityQuota(emptyList(), "Invalid quota response")
@@ -344,6 +338,21 @@ class OkHttpCliProxyApiClient(
                 )
             }
         } catch (_: Exception) { AntigravityQuota(emptyList(), "Quota unavailable") }
+    }
+
+    private inline fun <T> executeQuotaApiCall(
+        baseUrl: String,
+        managementKey: String,
+        body: String,
+        parseResponse: (Response) -> T,
+    ): T {
+        val request = Request.Builder()
+            .url("$baseUrl/v8/management/requests/api-call")
+            .post(body.toRequestBody("application/json".toMediaType()))
+            .header("Authorization", "Bearer $managementKey")
+            .header("Accept", APPLICATION_JSON)
+            .build()
+        return httpClient.newCall(request).execute().use(parseResponse)
     }
 
     private fun Response.readBodySnippet(): String =

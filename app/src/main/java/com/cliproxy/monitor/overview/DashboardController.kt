@@ -175,68 +175,58 @@ class DashboardController(
             }
 
             is OverviewFetchResult.InvalidCredentials -> {
-                _state.update {
-                    it.copy(
-                        status = DashboardStatus.ERROR,
-                        isRefreshing = false,
-                        isReachable = if (it.lastSuccessfulRefreshEpochMs == null) result.serverReachable else it.isReachable,
-                        isAuthenticated = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isAuthenticated,
-                        isStale = it.lastSuccessfulRefreshEpochMs != null,
-                        errorBanner = DashboardErrorBanner(
-                            title = "Authentication failed (HTTP ${result.statusCode})",
-                            detail = "Server is reachable, but the management key was rejected. Update the key in Connection settings.",
-                        ),
-                    )
-                }
+                applyFailedRefresh(
+                    serverReachable = result.serverReachable,
+                    errorBanner = DashboardErrorBanner(
+                        title = "Authentication failed (HTTP ${result.statusCode})",
+                        detail = "Server is reachable, but the management key was rejected. Update the key in Connection settings.",
+                    ),
+                )
             }
 
             is OverviewFetchResult.ManagementUnavailable -> {
-                _state.update {
-                    it.copy(
-                        status = DashboardStatus.ERROR,
-                        isRefreshing = false,
-                        isReachable = if (it.lastSuccessfulRefreshEpochMs == null) result.serverReachable else it.isReachable,
-                        isAuthenticated = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isAuthenticated,
-                        isStale = it.lastSuccessfulRefreshEpochMs != null,
-                        errorBanner = DashboardErrorBanner(
-                            title = "Management API unavailable (HTTP ${result.statusCode})",
-                            detail = "Server is reachable, but /v8/management/credentials returned ${result.statusCode}. Check that this CLIProxyAPI version exposes the route and allows remote management access.",
-                        ),
-                    )
-                }
+                applyFailedRefresh(
+                    serverReachable = result.serverReachable,
+                    errorBanner = DashboardErrorBanner(
+                        title = "Management API unavailable (HTTP ${result.statusCode})",
+                        detail = "Server is reachable, but /v8/management/credentials returned ${result.statusCode}. Check that this CLIProxyAPI version exposes the route and allows remote management access.",
+                    ),
+                )
             }
 
             is OverviewFetchResult.Unreachable -> {
-                _state.update {
-                    it.copy(
-                        status = DashboardStatus.ERROR,
-                        isRefreshing = false,
-                        isReachable = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isReachable,
-                        isAuthenticated = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isAuthenticated,
-                        isStale = it.lastSuccessfulRefreshEpochMs != null,
-                        errorBanner = DashboardErrorBanner(
-                            title = "Server unreachable",
-                            detail = result.reason.userGuidance(config = config, detail = result.detail),
-                        ),
-                    )
-                }
+                applyFailedRefresh(
+                    serverReachable = false,
+                    errorBanner = DashboardErrorBanner(
+                        title = "Server unreachable",
+                        detail = result.reason.userGuidance(config = config, detail = result.detail),
+                    ),
+                )
             }
 
             is OverviewFetchResult.InvalidResponse -> {
-                _state.update {
-                    it.copy(
-                        status = DashboardStatus.ERROR,
-                        isRefreshing = false,
-                        isReachable = if (it.lastSuccessfulRefreshEpochMs == null) result.serverReachable else it.isReachable,
-                        isAuthenticated = if (it.lastSuccessfulRefreshEpochMs == null) false else it.isAuthenticated,
-                        isStale = it.lastSuccessfulRefreshEpochMs != null,
-                        errorBanner = DashboardErrorBanner(
-                            title = "Unexpected server response",
-                            detail = result.detail,
-                        ),
-                    )
-                }
+                applyFailedRefresh(
+                    serverReachable = result.serverReachable,
+                    errorBanner = DashboardErrorBanner(
+                        title = "Unexpected server response",
+                        detail = result.detail,
+                    ),
+                )
             }
+        }
+    }
+
+    private fun applyFailedRefresh(serverReachable: Boolean, errorBanner: DashboardErrorBanner) {
+        _state.update {
+            val hasSuccessfulRefresh = it.lastSuccessfulRefreshEpochMs != null
+            it.copy(
+                status = DashboardStatus.ERROR,
+                isRefreshing = false,
+                isReachable = if (hasSuccessfulRefresh) it.isReachable else serverReachable,
+                isAuthenticated = if (hasSuccessfulRefresh) it.isAuthenticated else false,
+                isStale = hasSuccessfulRefresh,
+                errorBanner = errorBanner,
+            )
         }
     }
 }

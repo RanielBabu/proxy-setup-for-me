@@ -102,6 +102,8 @@ The current usage queue is in-memory and defaults to **60 seconds** of retention
 
 `GET /v8/management/observability/usage/queue?count=N` removes the returned records from the queue. If the phone polls it, another consumer will not receive those events. The Android app should treat queue results as current or recent usage only; it should not promise durable history or seven-day totals. If the queue is empty or usage aggregation is disabled, show usage as unavailable rather than zero.
 
+V1 deliberately omits per-request token totals and does not call this endpoint, preserving its events for any other usage consumer.
+
 Sources: [Management API v8 usage section](https://help.router-for.me/management/apiv8), [usage configuration options](https://help.router-for.me/configuration/options).
 
 ## Network and Android client notes
