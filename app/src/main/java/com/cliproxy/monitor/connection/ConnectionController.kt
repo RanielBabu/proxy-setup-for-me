@@ -216,7 +216,7 @@ class ConnectionController(
         is ConnectionTestResult.ManagementUnavailable -> ConnectionStatusBanner(
             severity = ConnectionStatusSeverity.ERROR,
             title = "Management API unavailable (HTTP ${result.statusCode})",
-            detail = "Ensure a management key is configured and management.allow-remote is enabled on the server.",
+            detail = "The server answered, but its management credentials route is unavailable. Check that this CLIProxyAPI version exposes /v8/management/credentials and allows remote management access.",
         )
 
         is ConnectionTestResult.Unreachable -> ConnectionStatusBanner(

@@ -199,7 +199,7 @@ class DashboardController(
                         isStale = it.lastSuccessfulRefreshEpochMs != null,
                         errorBanner = DashboardErrorBanner(
                             title = "Management API unavailable (HTTP ${result.statusCode})",
-                            detail = "Server is reachable, but /v8/management/credentials returned ${result.statusCode}. Check management.allow-remote.",
+                            detail = "Server is reachable, but /v8/management/credentials returned ${result.statusCode}. Check that this CLIProxyAPI version exposes the route and allows remote management access.",
                         ),
                     )
                 }
