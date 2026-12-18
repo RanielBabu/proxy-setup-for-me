@@ -134,12 +134,10 @@ private data class LowestLimit(
 
 @Composable
 private fun LowestLimitsSection(credentials: List<CredentialCardUiModel>) {
-    val codexCredentials = credentials.filter {
-        it.provider == CredentialProvider.CODEX && it.availability != CredentialAvailability.DISABLED
-    }
-    val antigravityCredentials = credentials.filter {
-        it.provider == CredentialProvider.ANTIGRAVITY && it.availability != CredentialAvailability.DISABLED
-    }
+    val allCodexCredentials = credentials.filter { it.provider == CredentialProvider.CODEX }
+    val allAntigravityCredentials = credentials.filter { it.provider == CredentialProvider.ANTIGRAVITY }
+    val codexCredentials = allCodexCredentials.filter { it.availability != CredentialAvailability.DISABLED }
+    val antigravityCredentials = allAntigravityCredentials.filter { it.availability != CredentialAvailability.DISABLED }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Lowest remaining", style = MaterialTheme.typography.titleMedium)
@@ -147,7 +145,8 @@ private fun LowestLimitsSection(credentials: List<CredentialCardUiModel>) {
             provider = "Codex",
             limit = codexCredentials.lowestCodexLimit(),
             unavailableMessage = when {
-                codexCredentials.isEmpty() -> "No enabled Codex account was reported."
+                allCodexCredentials.isEmpty() -> "No Codex credential was reported."
+                codexCredentials.isEmpty() -> "All reported Codex credentials are disabled in CLIProxyAPI."
                 else -> codexCredentials.firstNotNullOfOrNull { it.codexQuota?.unavailableReason }
                     ?: "Codex quota data is unavailable."
             },
@@ -156,7 +155,8 @@ private fun LowestLimitsSection(credentials: List<CredentialCardUiModel>) {
             provider = "Gemini · Antigravity",
             limit = antigravityCredentials.lowestAntigravityLimit(),
             unavailableMessage = when {
-                antigravityCredentials.isEmpty() -> "No enabled Antigravity account was reported."
+                allAntigravityCredentials.isEmpty() -> "No Antigravity credential was reported."
+                antigravityCredentials.isEmpty() -> "All reported Antigravity credentials are disabled in CLIProxyAPI."
                 else -> antigravityCredentials.firstNotNullOfOrNull { it.antigravityQuota?.unavailableReason }
                     ?: "Gemini quota data is unavailable."
             },
