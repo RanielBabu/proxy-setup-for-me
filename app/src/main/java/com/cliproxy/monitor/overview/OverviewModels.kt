@@ -1,11 +1,17 @@
 package com.cliproxy.monitor.overview
 
+import kotlinx.serialization.Serializable
+
 /**
  * Supported provider classifications for CLIProxyAPI credential records.
  */
+@Serializable
 sealed interface CredentialProvider {
+    @Serializable
     data object CODEX : CredentialProvider
+    @Serializable
     data object ANTIGRAVITY : CredentialProvider
+    @Serializable
     data class OTHER(val rawName: String?) : CredentialProvider
 
     companion object {
@@ -23,6 +29,7 @@ sealed interface CredentialProvider {
 /**
  * Explicit runtime availability parsed from a credential record without guessing.
  */
+@Serializable
 enum class CredentialAvailability {
     AVAILABLE,
     UNAVAILABLE,
@@ -53,6 +60,7 @@ enum class CredentialAvailability {
 /**
  * Read-only overview of a single upstream credential managed by CLIProxyAPI.
  */
+@Serializable
 data class CredentialOverview(
     val provider: CredentialProvider,
     val rawProvider: String? = null,
@@ -67,10 +75,14 @@ data class CredentialOverview(
     val antigravityQuota: AntigravityQuota? = null,
 )
 
+@Serializable
 data class CodexQuota(val windows: List<CodexQuotaWindow>, val unavailableReason: String? = null)
+@Serializable
 data class CodexQuotaWindow(val label: String, val remainingPercent: Int, val resetsAtEpochSeconds: Long?)
 
+@Serializable
 data class AntigravityQuota(val groups: List<AntigravityQuotaGroup>, val unavailableReason: String? = null)
+@Serializable
 data class AntigravityQuotaGroup(
     val label: String,
     val remainingPercent: Int?,

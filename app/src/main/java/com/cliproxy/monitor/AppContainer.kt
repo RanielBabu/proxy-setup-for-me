@@ -9,6 +9,7 @@ import com.cliproxy.monitor.network.CliProxyConnectionClient
 import com.cliproxy.monitor.network.CliProxyOverviewClient
 import com.cliproxy.monitor.network.OkHttpCliProxyApiClient
 import com.cliproxy.monitor.overview.DashboardController
+import com.cliproxy.monitor.overview.SharedPreferencesDashboardCache
 import com.cliproxy.monitor.shell.ShellController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +55,7 @@ class AppContainer(context: Context) {
         DashboardController(
             repository = connectionRepository,
             overviewClient = overviewClient,
+            cache = SharedPreferencesDashboardCache(appContext),
             scope = appScope,
         )
     }

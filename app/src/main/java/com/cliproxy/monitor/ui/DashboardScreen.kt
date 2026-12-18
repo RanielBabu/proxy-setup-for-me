@@ -90,6 +90,14 @@ fun DashboardScreenContent(
             onRefresh = onRefresh,
         )
 
+        if (state.isStale) {
+            Text(
+                text = "Showing saved data from ${formatRefreshTimestamp(state.lastSuccessfulRefreshEpochMs)}. Refresh failed; this data may be stale.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
         state.errorBanner?.let { banner ->
             DashboardErrorCard(banner = banner)
         }
@@ -235,7 +243,7 @@ private fun EmptyCredentialsCard(status: DashboardStatus) {
     val message = when (status) {
         DashboardStatus.REFRESHING -> "Loading credentials from management API..."
         DashboardStatus.ERROR -> "Credential list unavailable until the connection error above is resolved."
-        else -> "No Codex or Antigravity credentials were reported by the server."
+        else -> "Codex and Antigravity usage is unavailable because no credentials were reported."
     }
 
     Card(
