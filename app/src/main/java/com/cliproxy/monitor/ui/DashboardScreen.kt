@@ -29,6 +29,10 @@ import androidx.compose.ui.unit.dp
 import com.cliproxy.monitor.overview.CredentialAvailability
 import com.cliproxy.monitor.overview.CredentialCardUiModel
 import com.cliproxy.monitor.overview.CredentialProvider
+import com.cliproxy.monitor.overview.CodexQuota
+import com.cliproxy.monitor.overview.CodexQuotaWindow
+import com.cliproxy.monitor.overview.AntigravityQuota
+import com.cliproxy.monitor.overview.AntigravityQuotaGroup
 import com.cliproxy.monitor.overview.DashboardController
 import com.cliproxy.monitor.overview.DashboardErrorBanner
 import com.cliproxy.monitor.overview.DashboardStatus
@@ -102,6 +106,10 @@ fun DashboardScreenContent(
             DashboardErrorCard(banner = banner)
         }
 
+        if (state.credentials.isNotEmpty()) {
+            LowestLimitsSection(credentials = state.credentials)
+        }
+
         Text(
             text = "Codex & Antigravity Credentials",
             style = MaterialTheme.typography.titleMedium,
@@ -116,6 +124,121 @@ fun DashboardScreenContent(
         }
     }
 }
+
+private data class LowestLimit(
+    val label: String,
+    val remainingPercent: Int,
+    val accountIdentity: String,
+    val resetDescription: String?,
+)
+
+@Composable
+private fun LowestLimitsSection(credentials: List<CredentialCardUiModel>) {
+    val codexCredentials = credentials.filter {
+        it.provider == CredentialProvider.CODEX && it.availability != CredentialAvailability.DISABLED
+    }
+    val antigravityCredentials = credentials.filter {
+        it.provider == CredentialProvider.ANTIGRAVITY && it.availability != CredentialAvailability.DISABLED
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Lowest remaining", style = MaterialTheme.typography.titleMedium)
+        LowestLimitCard(
+            provider = "Codex",
+            limit = codexCredentials.lowestCodexLimit(),
+            unavailableMessage = when {
+                codexCredentials.isEmpty() -> "No enabled Codex account was reported."
+                else -> codexCredentials.firstNotNullOfOrNull { it.codexQuota?.unavailableReason }
+                    ?: "Codex quota data is unavailable."
+            },
+        )
+        LowestLimitCard(
+            provider = "Gemini · Antigravity",
+            limit = antigravityCredentials.lowestAntigravityLimit(),
+            unavailableMessage = when {
+                antigravityCredentials.isEmpty() -> "No enabled Antigravity account was reported."
+                else -> antigravityCredentials.firstNotNullOfOrNull { it.antigravityQuota?.unavailableReason }
+                    ?: "Gemini quota data is unavailable."
+            },
+        )
+    }
+}
+
+@Composable
+private fun LowestLimitCard(
+    provider: String,
+    limit: LowestLimit?,
+    unavailableMessage: String,
+) {
+    val isCritical = limit?.remainingPercent?.let { it <= 20 } == true
+    val containerColor = if (isCritical) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val contentColor = if (isCritical) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(provider, style = MaterialTheme.typography.titleSmall)
+            if (limit == null) {
+                Text("Quota unavailable", style = MaterialTheme.typography.titleMedium)
+                Text(unavailableMessage, style = MaterialTheme.typography.bodySmall)
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("${limit.remainingPercent}%", style = MaterialTheme.typography.headlineMedium)
+                    Text("remaining", style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(limit.label, style = MaterialTheme.typography.bodyMedium)
+                Text(limit.accountIdentity, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    limit.resetDescription?.let { "Resets $it" } ?: "Reset time unavailable",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
+private fun List<CredentialCardUiModel>.lowestCodexLimit(): LowestLimit? =
+    flatMap { credential ->
+        credential.codexQuota?.windows.orEmpty().map { window ->
+            LowestLimit(
+                label = window.label,
+                remainingPercent = window.remainingPercent,
+                accountIdentity = credential.accountIdentityLabel,
+                resetDescription = window.resetsAtEpochSeconds?.let(::formatResetTimestamp),
+            )
+        }
+    }.minByOrNull { it.remainingPercent }
+
+private fun List<CredentialCardUiModel>.lowestAntigravityLimit(): LowestLimit? =
+    flatMap { credential ->
+        credential.antigravityQuota?.groups.orEmpty().mapNotNull { group ->
+            group.remainingPercent?.let { remainingPercent ->
+                LowestLimit(
+                    label = group.label,
+                    remainingPercent = remainingPercent,
+                    accountIdentity = credential.accountIdentityLabel,
+                    resetDescription = group.resetTime?.let(::formatProviderResetTime),
+                )
+            }
+        }
+    }.minByOrNull { it.remainingPercent }
 
 @Composable
 private fun UnconfiguredCard(
@@ -409,6 +532,12 @@ private fun formatRefreshTimestamp(epochMs: Long?): String {
 private fun formatResetTimestamp(epochSeconds: Long): String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     .withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(epochSeconds))
 
+private fun formatProviderResetTime(value: String): String = runCatching {
+    DateTimeFormatter.ofPattern("EEE, h:mm a")
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.parse(value))
+}.getOrDefault(value)
+
 @Preview(showBackground = true)
 @Composable
 private fun DashboardScreenContentPreview() {
@@ -431,6 +560,12 @@ private fun DashboardScreenContentPreview() {
                         accountIdentityLabel = "codex-user@example.com",
                         authIndex = "0",
                         planType = "plus",
+                        codexQuota = CodexQuota(
+                            windows = listOf(
+                                CodexQuotaWindow("5-hour limit", 68, 1_700_000_120L),
+                                CodexQuotaWindow("Weekly limit", 41, 1_700_604_800L),
+                            ),
+                        ),
                     ),
                     CredentialCardUiModel(
                         provider = CredentialProvider.ANTIGRAVITY,
@@ -440,6 +575,12 @@ private fun DashboardScreenContentPreview() {
                         availabilityLabel = "Unavailable",
                         accountIdentityLabel = "ag-user@example.com",
                         projectId = "cloud-project-1",
+                        antigravityQuota = AntigravityQuota(
+                            groups = listOf(
+                                AntigravityQuotaGroup("Gemini 2.5 Pro", 32, "2026-12-19T00:00:00Z", "5 hours"),
+                                AntigravityQuotaGroup("Gemini 2.5 Flash", 88, "2026-12-19T03:00:00Z", "5 hours"),
+                            ),
+                        ),
                     ),
                 ),
                 otherCredentialCount = 1,

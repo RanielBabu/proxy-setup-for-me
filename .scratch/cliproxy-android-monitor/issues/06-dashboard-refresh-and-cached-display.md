@@ -17,3 +17,4 @@
 ## Comments
 
 - Dashboard visual alternatives are captured on the throwaway branch `prototype/cliproxy-dashboard-layouts` at commit `1fe1d9d` (`.scratch/cliproxy-android-monitor/prototypes/dashboard-layouts.html`).
+- The selected limits-first concept is implemented as a lowest-remaining summary for each active Codex and Antigravity provider; each summary identifies the tightest window, account, and reset time.
