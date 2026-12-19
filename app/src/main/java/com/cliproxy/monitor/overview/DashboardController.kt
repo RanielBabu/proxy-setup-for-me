@@ -3,6 +3,7 @@ package com.cliproxy.monitor.overview
 import com.cliproxy.monitor.connection.ConnectionRepository
 import com.cliproxy.monitor.connection.ServerConnectionConfig
 import com.cliproxy.monitor.network.CliProxyOverviewClient
+import com.cliproxy.monitor.network.CredentialStatusUpdateResult
 import com.cliproxy.monitor.network.OverviewFetchResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -43,6 +44,8 @@ data class CredentialCardUiModel(
     val availability: CredentialAvailability,
     val availabilityLabel: String,
     val accountIdentityLabel: String,
+    val credentialName: String? = null,
+    val isDisabled: Boolean? = null,
     val authIndex: String? = null,
     val projectId: String? = null,
     val chatgptAccountId: String? = null,
@@ -66,6 +69,7 @@ data class DashboardUiState(
     val credentials: List<CredentialCardUiModel> = emptyList(),
     val otherCredentialCount: Int = 0,
     val errorBanner: DashboardErrorBanner? = null,
+    val updatingCredentialNames: Set<String> = emptySet(),
 )
 
 /**
@@ -116,6 +120,35 @@ class DashboardController(
         }
     }
 
+    fun toggleCredential(credential: CredentialCardUiModel) {
+        val name = credential.credentialName ?: return
+        val disabled = credential.isDisabled ?: return
+        val stored = repository.load()
+        if (!stored.isConfigured || _state.value.isRefreshing || name in _state.value.updatingCredentialNames) return
+
+        _state.update { it.copy(updatingCredentialNames = it.updatingCredentialNames + name) }
+        scope.launch {
+            when (val result = overviewClient.setCredentialDisabled(
+                config = stored.config,
+                managementKey = stored.managementKey.orEmpty(),
+                credentialName = name,
+                disabled = !disabled,
+            )) {
+                CredentialStatusUpdateResult.Success -> {
+                    refresh()
+                }
+                is CredentialStatusUpdateResult.Failure -> {
+                    _state.update {
+                        it.copy(
+                            updatingCredentialNames = it.updatingCredentialNames - name,
+                            errorBanner = DashboardErrorBanner("Could not update credential", result.detail),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun loadInitialState(): DashboardUiState {
         val stored = repository.load()
         val serverBaseUrl = stored.config.baseUrl()
@@ -155,6 +188,10 @@ class DashboardController(
                             it.provider == CredentialProvider.ANTIGRAVITY
                     }
                     .map { it.toCardUiModel() }
+                    .sortedWith(
+                        compareBy<CredentialCardUiModel> { it.providerLabel }
+                            .thenBy { it.isDisabled == true },
+                    )
 
                 _state.update {
                     it.copy(
@@ -169,6 +206,7 @@ class DashboardController(
                         otherCredentialCount = snapshot.otherCredentialCount,
                         errorBanner = null,
                         isStale = false,
+                        updatingCredentialNames = emptySet(),
                     )
                 }
                 cache.save(_state.value.toCacheSnapshot(config.baseUrl()))
@@ -226,6 +264,7 @@ class DashboardController(
                 isAuthenticated = if (hasSuccessfulRefresh) it.isAuthenticated else false,
                 isStale = hasSuccessfulRefresh,
                 errorBanner = errorBanner,
+                updatingCredentialNames = emptySet(),
             )
         }
     }
@@ -252,6 +291,8 @@ private fun CredentialOverview.toCardUiModel(): CredentialCardUiModel {
         availability = availability,
         availabilityLabel = availabilityLabel,
         accountIdentityLabel = accountIdentity?.takeIf { it.isNotBlank() } ?: UNAVAILABLE_LABEL,
+        credentialName = name,
+        isDisabled = isDisabled,
         authIndex = authIndex,
         projectId = projectId,
         chatgptAccountId = chatgptAccountId,

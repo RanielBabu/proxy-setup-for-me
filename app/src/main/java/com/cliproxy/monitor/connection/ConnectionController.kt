@@ -210,7 +210,7 @@ class ConnectionController(
         is ConnectionTestResult.InvalidCredentials -> ConnectionStatusBanner(
             severity = ConnectionStatusSeverity.ERROR,
             title = "Invalid management key (HTTP ${result.statusCode})",
-            detail = "Server is reachable, but the management key was rejected. Verify the key configured on CLIProxyAPI.",
+            detail = "Authentication failed. The server is reachable, but the management key was rejected. Verify the key configured on CLIProxyAPI.",
         )
 
         is ConnectionTestResult.ManagementUnavailable -> ConnectionStatusBanner(

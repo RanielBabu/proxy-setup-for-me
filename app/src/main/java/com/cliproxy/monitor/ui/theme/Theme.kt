@@ -1,12 +1,13 @@
 package com.cliproxy.monitor.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 private val LightColorScheme = lightColorScheme(
     primary = Color(0xFF0F5C99),
@@ -26,20 +27,22 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFFA2C9FF),
-    onPrimary = Color(0xFF00315B),
-    primaryContainer = Color(0xFF004881),
-    onPrimaryContainer = Color(0xFFD3E4FF),
-    secondary = Color(0xFFB7C8DE),
-    onSecondary = Color(0xFF213143),
-    secondaryContainer = Color(0xFF38485B),
-    onSecondaryContainer = Color(0xFFD2E4FB),
-    background = Color(0xFF111418),
-    onBackground = Color(0xFFE2E2E9),
-    surface = Color(0xFF111418),
-    onSurface = Color(0xFFE2E2E9),
-    surfaceVariant = Color(0xFF43474E),
-    onSurfaceVariant = Color(0xFFC3C7CF),
+    primary = Color(0xFF9ADBCB),
+    onPrimary = Color(0xFF00382F),
+    primaryContainer = Color(0xFF173F39),
+    onPrimaryContainer = Color(0xFFB6F2E2),
+    secondary = Color(0xFFB6CCC5),
+    onSecondary = Color(0xFF20332E),
+    secondaryContainer = Color(0xFF334A44),
+    onSecondaryContainer = Color(0xFFD2E9E1),
+    background = Color(0xFF101613),
+    onBackground = Color(0xFFE3EAE5),
+    surface = Color(0xFF171E1B),
+    onSurface = Color(0xFFE3EAE5),
+    surfaceVariant = Color(0xFF252F2B),
+    onSurfaceVariant = Color(0xFFB8C8C1),
+    outline = Color(0xFF53645D),
+    outlineVariant = Color(0xFF35423C),
 )
 
 /**
@@ -47,12 +50,19 @@ private val DarkColorScheme = darkColorScheme(
  */
 @Composable
 fun CLIProxyMonitorTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
         colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
         typography = Typography(),
+        shapes = Shapes(
+            extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+            small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+            medium = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+            large = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+            extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+        ),
         content = content,
     )
 }

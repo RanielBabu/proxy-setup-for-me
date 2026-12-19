@@ -72,6 +72,7 @@ class CredentialsResponseParser(
     private fun parseCredentialObject(obj: JsonObject): CredentialOverview {
         val rawProvider = obj.firstNonBlankScalar("provider", "type")
         val provider = CredentialProvider.fromRawProvider(rawProvider)
+        val name = obj.firstNonBlankScalar("name", "id")
         val authIndex = obj.firstNonBlankScalar("auth_index", "authIndex")
         val accountIdentity = obj.firstNonBlankScalar("email", "account", "label", "name", "id")
         val status = obj.firstNonBlankScalar("status")
@@ -103,10 +104,12 @@ class CredentialsResponseParser(
         return CredentialOverview(
             provider = provider,
             rawProvider = rawProvider,
+            name = name,
             authIndex = authIndex,
             accountIdentity = accountIdentity,
             status = status,
             availability = availability,
+            isDisabled = disabled,
             projectId = projectId,
             chatgptAccountId = chatgptAccountId,
             planType = planType,

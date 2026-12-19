@@ -101,15 +101,76 @@ class DashboardControllerTest {
         assertNull(state.errorBanner)
         assertEquals(2, state.credentials.size)
 
-        assertEquals("Codex", state.credentials[0].providerLabel)
-        assertEquals("active", state.credentials[0].statusLabel)
-        assertEquals("Available", state.credentials[0].availabilityLabel)
-        assertEquals("codex@example.com", state.credentials[0].accountIdentityLabel)
+        assertEquals("Antigravity", state.credentials[0].providerLabel)
+        assertEquals("disabled", state.credentials[0].statusLabel)
+        assertEquals("Disabled", state.credentials[0].availabilityLabel)
+        assertEquals("ag@example.com", state.credentials[0].accountIdentityLabel)
 
-        assertEquals("Antigravity", state.credentials[1].providerLabel)
-        assertEquals("disabled", state.credentials[1].statusLabel)
-        assertEquals("Disabled", state.credentials[1].availabilityLabel)
-        assertEquals("ag@example.com", state.credentials[1].accountIdentityLabel)
+        assertEquals("Codex", state.credentials[1].providerLabel)
+        assertEquals("active", state.credentials[1].statusLabel)
+        assertEquals("Available", state.credentials[1].availabilityLabel)
+        assertEquals("codex@example.com", state.credentials[1].accountIdentityLabel)
+    }
+
+    @Test
+    fun `refresh groups credentials by provider and keeps enabled entries first`() = runTest {
+        val snapshot = ServerHealthSnapshot(
+            reachable = true,
+            authenticated = true,
+            credentials = listOf(
+                CredentialOverview(
+                    provider = CredentialProvider.ANTIGRAVITY,
+                    name = "ag-disabled",
+                    accountIdentity = "disabled@example.com",
+                    status = "disabled",
+                    availability = CredentialAvailability.DISABLED,
+                    isDisabled = true,
+                ),
+                CredentialOverview(
+                    provider = CredentialProvider.CODEX,
+                    name = "codex-disabled",
+                    accountIdentity = "codex-disabled@example.com",
+                    status = "disabled",
+                    availability = CredentialAvailability.DISABLED,
+                    isDisabled = true,
+                ),
+                CredentialOverview(
+                    provider = CredentialProvider.ANTIGRAVITY,
+                    name = "ag-enabled",
+                    accountIdentity = "enabled@example.com",
+                    status = "active",
+                    availability = CredentialAvailability.AVAILABLE,
+                    isDisabled = false,
+                ),
+                CredentialOverview(
+                    provider = CredentialProvider.CODEX,
+                    name = "codex-enabled",
+                    accountIdentity = "codex-enabled@example.com",
+                    status = "active",
+                    availability = CredentialAvailability.AVAILABLE,
+                    isDisabled = false,
+                ),
+            ),
+            otherCredentialCount = 0,
+            fetchedAtEpochMs = 1_000L,
+        )
+        val controller = DashboardController(
+            repository = configuredRepository(),
+            overviewClient = FakeOverviewClient(OverviewFetchResult.Success(snapshot)),
+            scope = this,
+        )
+
+        controller.refresh()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("Antigravity", "Antigravity", "Codex", "Codex"),
+            controller.state.value.credentials.map { it.providerLabel },
+        )
+        assertEquals(
+            listOf(false, true, false, true),
+            controller.state.value.credentials.map { it.isDisabled },
+        )
     }
 
     @Test

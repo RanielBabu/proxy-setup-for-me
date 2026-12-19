@@ -8,6 +8,7 @@ import com.cliproxy.monitor.overview.CodexQuotaWindow
 import com.cliproxy.monitor.overview.AntigravityQuota
 import com.cliproxy.monitor.overview.AntigravityQuotaGroup
 import com.cliproxy.monitor.overview.ServerHealthSnapshot
+import com.cliproxy.monitor.network.CredentialStatusUpdateResult
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -88,6 +89,37 @@ class OkHttpCliProxyApiClient(
     private val parser: CredentialsResponseParser = CredentialsResponseParser(),
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : CliProxyConnectionClient, CliProxyOverviewClient {
+
+    override suspend fun setCredentialDisabled(
+        config: ServerConnectionConfig,
+        managementKey: String,
+        credentialName: String,
+        disabled: Boolean,
+    ): CredentialStatusUpdateResult = withContext(ioDispatcher) {
+        val body = kotlinx.serialization.json.buildJsonObject {
+            put("name", kotlinx.serialization.json.JsonPrimitive(credentialName))
+            put("disabled", kotlinx.serialization.json.JsonPrimitive(disabled))
+        }.toString().toRequestBody(APPLICATION_JSON.toMediaType())
+        val request = Request.Builder()
+            .url("${config.baseUrl()}/v8/management/credentials/status")
+            .patch(body)
+            .header("Authorization", "Bearer $managementKey")
+            .header("Accept", APPLICATION_JSON)
+            .build()
+
+        try {
+            httpClient.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    CredentialStatusUpdateResult.Success
+                } else {
+                    val detail = response.readBodySnippet().ifBlank { "HTTP ${response.code}" }
+                    CredentialStatusUpdateResult.Failure("Server rejected the status change (HTTP ${response.code}): $detail")
+                }
+            }
+        } catch (e: IOException) {
+            CredentialStatusUpdateResult.Failure(e.message ?: "Could not reach the server.")
+        }
+    }
 
     private sealed interface CredentialsFetchOutcome {
         data class Success(val rawBody: String) : CredentialsFetchOutcome

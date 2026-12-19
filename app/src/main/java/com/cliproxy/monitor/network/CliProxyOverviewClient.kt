@@ -42,4 +42,16 @@ interface CliProxyOverviewClient {
         config: ServerConnectionConfig,
         managementKey: String,
     ): OverviewFetchResult
+
+    suspend fun setCredentialDisabled(
+        config: ServerConnectionConfig,
+        managementKey: String,
+        credentialName: String,
+        disabled: Boolean,
+    ): CredentialStatusUpdateResult = CredentialStatusUpdateResult.Failure("Credential updates are unavailable.")
+}
+
+sealed interface CredentialStatusUpdateResult {
+    data object Success : CredentialStatusUpdateResult
+    data class Failure(val detail: String) : CredentialStatusUpdateResult
 }

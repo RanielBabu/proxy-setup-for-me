@@ -3,6 +3,7 @@ package com.cliproxy.monitor.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
@@ -13,15 +14,20 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.cliproxy.monitor.R
 import com.cliproxy.monitor.connection.ConnectionController
 import com.cliproxy.monitor.connection.ConnectionRepository
 import com.cliproxy.monitor.connection.ConnectionSettingsStore
@@ -54,13 +60,35 @@ fun CLIProxyMonitorApp(
     }
 
     Scaffold(
+        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(text = "CLIProxy Monitor") },
+                title = {
+                    Text(
+                        text = "CLIProxy Monitor",
+                        style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                ),
+                navigationIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.cliproxy_logo),
+                        contentDescription = "CLIProxy Monitor logo",
+                        tint = Color.Unspecified,
+                        modifier = Modifier
+                            .padding(start = 12.dp, end = 4.dp)
+                            .size(32.dp),
+                    )
+                },
             )
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+            ) {
                 shellState.destinations.forEach { destination ->
                     NavigationBarItem(
                         selected = destination == shellState.currentDestination,
@@ -72,6 +100,9 @@ fun CLIProxyMonitorApp(
                             )
                         },
                         label = { Text(text = destination.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = androidx.compose.material3.MaterialTheme.colorScheme.primaryContainer,
+                        ),
                     )
                 }
             }
@@ -95,6 +126,10 @@ fun CLIProxyMonitorApp(
             AppDestination.Connection -> {
                 ConnectionScreen(
                     controller = connectionController,
+                    dashboardController = dashboardController,
+                    onConnectionSucceeded = {
+                        shellController.selectDestination(AppDestination.Dashboard)
+                    },
                     modifier = contentModifier,
                 )
             }

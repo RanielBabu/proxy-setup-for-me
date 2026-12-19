@@ -64,10 +64,12 @@ enum class CredentialAvailability {
 data class CredentialOverview(
     val provider: CredentialProvider,
     val rawProvider: String? = null,
+    val name: String? = null,
     val authIndex: String? = null,
     val accountIdentity: String? = null,
     val status: String? = null,
     val availability: CredentialAvailability = CredentialAvailability.UNKNOWN,
+    val isDisabled: Boolean? = null,
     val projectId: String? = null,
     val chatgptAccountId: String? = null,
     val planType: String? = null,

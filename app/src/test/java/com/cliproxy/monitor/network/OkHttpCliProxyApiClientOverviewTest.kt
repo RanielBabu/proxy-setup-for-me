@@ -92,6 +92,48 @@ class OkHttpCliProxyApiClientOverviewTest {
     }
 
     @Test
+    fun `overview without quota credentials does not consume usage queue or invoke inference`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"files":[{"provider":"gemini","auth_index":"other"}]}"""))
+
+        val result = OkHttpCliProxyApiClient().fetchOverview(
+            ServerConnectionConfig(ConnectionScheme.HTTP, server.hostName, server.port),
+            "mgmt-secret",
+        )
+
+        assertTrue(result is OverviewFetchResult.Success)
+        assertEquals(2, server.requestCount)
+        assertEquals("GET", server.takeRequest().method)
+        val credentialsRequest = server.takeRequest()
+        assertEquals("GET", credentialsRequest.method)
+        assertEquals("/v8/management/credentials", credentialsRequest.path)
+        assertEquals("Bearer mgmt-secret", credentialsRequest.getHeader("Authorization"))
+    }
+
+    @Test
+    fun `credential status change uses only the credential status patch route`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200))
+
+        val result = OkHttpCliProxyApiClient().setCredentialDisabled(
+            config = ServerConnectionConfig(ConnectionScheme.HTTP, server.hostName, server.port),
+            managementKey = "mgmt-secret",
+            credentialName = "codex-account.json",
+            disabled = true,
+        )
+
+        assertEquals(CredentialStatusUpdateResult.Success, result)
+        assertEquals(1, server.requestCount)
+        val request = server.takeRequest()
+        assertEquals("PATCH", request.method)
+        assertEquals("/v8/management/credentials/status", request.path)
+        assertEquals("Bearer mgmt-secret", request.getHeader("Authorization"))
+        assertEquals(
+            """{"name":"codex-account.json","disabled":true}""",
+            request.body.readUtf8(),
+        )
+    }
+
+    @Test
     fun `fetchOverview returns InvalidCredentials with serverReachable true on 401`() = runTest {
         server.enqueue(MockResponse().setResponseCode(200).setBody("ok"))
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"error":"unauthorized"}"""))
