@@ -1,0 +1,640 @@
+package com.cliproxy.monitor.ui
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import com.cliproxy.monitor.overview.CredentialAvailability
+import com.cliproxy.monitor.overview.CredentialCardUiModel
+import com.cliproxy.monitor.overview.CredentialProvider
+import com.cliproxy.monitor.overview.CodexQuota
+import com.cliproxy.monitor.overview.CodexQuotaWindow
+import com.cliproxy.monitor.overview.AntigravityQuota
+import com.cliproxy.monitor.overview.AntigravityQuotaGroup
+import com.cliproxy.monitor.overview.DashboardController
+import com.cliproxy.monitor.overview.DashboardErrorBanner
+import com.cliproxy.monitor.overview.DashboardStatus
+import com.cliproxy.monitor.overview.DashboardUiState
+import com.cliproxy.monitor.ui.theme.CLIProxyMonitorTheme
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+/**
+ * Stateful entry point for the Dashboard overview screen.
+ */
+@Composable
+fun DashboardScreen(
+    controller: DashboardController,
+    onConfigureConnection: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state by controller.state.collectAsState()
+
+    LaunchedEffect(controller) {
+        controller.refresh()
+    }
+
+    DashboardScreenContent(
+        state = state,
+        onRefresh = controller::refresh,
+        onToggleCredential = controller::toggleCredential,
+        onConfigureConnection = onConfigureConnection,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Stateless Material 3 dashboard showing server health, last refresh time, and credentials.
+ */
+@Composable
+fun DashboardScreenContent(
+    state: DashboardUiState,
+    onRefresh: () -> Unit,
+    onConfigureConnection: () -> Unit,
+    onToggleCredential: (CredentialCardUiModel) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (!state.isConfigured) {
+            UnconfiguredCard(
+                savedBaseUrl = state.serverBaseUrl,
+                onConfigureConnection = onConfigureConnection,
+            )
+            return@Column
+        }
+
+        if (state.isStale) {
+            Text(
+                text = "Showing saved data from ${formatRefreshTimestamp(state.lastSuccessfulRefreshEpochMs)}. Refresh failed; this data may be stale.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
+        state.errorBanner?.let { banner ->
+            DashboardErrorCard(banner = banner)
+        }
+
+        LowestLimitsSection(
+            credentials = state.credentials,
+            isRefreshing = state.isRefreshing,
+            onRefresh = onRefresh,
+        )
+
+        Text("Credentials", style = MaterialTheme.typography.titleLarge)
+
+        if (state.credentials.isEmpty()) {
+            EmptyCredentialsCard(status = state.status)
+        } else {
+            state.credentials.forEach { credential ->
+                CredentialOverviewCard(
+                    credential = credential,
+                    isUpdating = credential.credentialName in state.updatingCredentialNames,
+                    canToggle = !state.isRefreshing,
+                    onToggle = { onToggleCredential(credential) },
+                )
+            }
+        }
+    }
+}
+
+private data class LowestLimit(
+    val label: String,
+    val remainingPercent: Int,
+    val resetDescription: String?,
+)
+
+@Composable
+private fun LowestLimitsSection(
+    credentials: List<CredentialCardUiModel>,
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+) {
+    val allCodexCredentials = credentials.filter { it.provider == CredentialProvider.CODEX }
+    val allAntigravityCredentials = credentials.filter { it.provider == CredentialProvider.ANTIGRAVITY }
+    val codexCredentials = allCodexCredentials.filter { it.availability != CredentialAvailability.DISABLED }
+    val antigravityCredentials = allAntigravityCredentials.filter { it.availability != CredentialAvailability.DISABLED }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Quota overview",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onRefresh, enabled = !isRefreshing) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh quotas")
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            LowestLimitCard(
+                modifier = Modifier.weight(1f),
+                provider = "Codex",
+                limit = codexCredentials.lowestCodexLimit(),
+                unavailableMessage = when {
+                    allCodexCredentials.isEmpty() -> "No Codex accounts found"
+                    codexCredentials.isEmpty() -> "All accounts are disabled"
+                    else -> codexCredentials.firstNotNullOfOrNull { it.codexQuota?.unavailableReason }
+                        ?: "Quota unavailable"
+                },
+            )
+            LowestLimitCard(
+                modifier = Modifier.weight(1f),
+                provider = "Gemini",
+                limit = antigravityCredentials.lowestAntigravityLimit(),
+                unavailableMessage = when {
+                    allAntigravityCredentials.isEmpty() -> "No Gemini accounts found"
+                    antigravityCredentials.isEmpty() -> "All accounts are disabled"
+                    else -> antigravityCredentials.firstNotNullOfOrNull { it.antigravityQuota?.unavailableReason }
+                        ?: "Quota unavailable"
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LowestLimitCard(
+    modifier: Modifier = Modifier,
+    provider: String,
+    limit: LowestLimit?,
+    unavailableMessage: String,
+) {
+    val isCritical = limit?.remainingPercent?.let { it <= 20 } == true
+    val containerColor = if (isCritical) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val contentColor = if (isCritical) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    Card(
+        modifier = modifier.heightIn(min = 136.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Text(provider, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            if (limit == null) {
+                Text("Unavailable", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    unavailableMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(
+                    "${limit.remainingPercent}%",
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                Text(
+                    limit.resetDescription?.let { "${limit.label} · resets $it" } ?: limit.label,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                QuotaProgressBar(limit.remainingPercent)
+            }
+        }
+    }
+}
+
+private fun List<CredentialCardUiModel>.lowestCodexLimit(): LowestLimit? =
+    flatMap { credential ->
+        credential.codexQuota?.windows.orEmpty().map { window ->
+            LowestLimit(
+                label = window.label,
+                remainingPercent = window.remainingPercent,
+                resetDescription = window.resetsAtEpochSeconds?.let(::formatResetTimestamp),
+            )
+        }
+    }.minByOrNull { it.remainingPercent }
+
+private fun List<CredentialCardUiModel>.lowestAntigravityLimit(): LowestLimit? =
+    flatMap { credential ->
+        credential.antigravityQuota?.groups.orEmpty().mapNotNull { group ->
+            group.remainingPercent?.let { remainingPercent ->
+                LowestLimit(
+                    label = group.label,
+                    remainingPercent = remainingPercent,
+                    resetDescription = group.resetTime?.let(::formatProviderResetTime),
+                )
+            }
+        }
+    }.minByOrNull { it.remainingPercent }
+
+@Composable
+private fun UnconfiguredCard(
+    savedBaseUrl: String?,
+    onConfigureConnection: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "Connection Not Configured",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+            val detail = if (savedBaseUrl != null) {
+                "Management key required."
+            } else {
+                "Set up your server connection to view credentials and quota."
+            }
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(onClick = onConfigureConnection) {
+                Text("Configure Connection")
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardErrorCard(banner: DashboardErrorBanner) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = banner.title,
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Text(
+                text = banner.detail,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyCredentialsCard(status: DashboardStatus) {
+    val message = when (status) {
+        DashboardStatus.REFRESHING -> "Loading credentials from management API..."
+        DashboardStatus.ERROR -> "Credential list unavailable until the connection error above is resolved."
+        else -> "Codex and Gemini quota data is unavailable because no credentials were reported."
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+@Composable
+private fun CredentialOverviewCard(
+    credential: CredentialCardUiModel,
+    isUpdating: Boolean,
+    canToggle: Boolean,
+    onToggle: () -> Unit,
+) {
+    val cardColor by animateColorAsState(
+        targetValue = if (isUpdating) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
+        animationSpec = tween(durationMillis = 280),
+        label = "credential-card-color",
+    )
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (isUpdating) 0.45f else 1f,
+        animationSpec = tween(durationMillis = 280),
+        label = "credential-card-content-alpha",
+    )
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+                shape = MaterialTheme.shapes.medium,
+            ),
+        colors = CardDefaults.cardColors(containerColor = cardColor),
+    ) {
+        Box {
+            Column(
+                modifier = Modifier
+                    .graphicsLayer { alpha = contentAlpha }
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        modifier = Modifier.size(36.dp),
+                        shape = MaterialTheme.shapes.small,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                credential.providerLabel.firstOrNull()?.uppercase() ?: "?",
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = credential.providerLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = credential.accountIdentityLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    AvailabilityBadge(
+                        availability = credential.isDisabled?.let {
+                            if (it) CredentialAvailability.DISABLED else CredentialAvailability.AVAILABLE
+                        } ?: credential.availability,
+                        label = credential.isDisabled?.let { if (it) "Disabled" else "Enabled" }
+                            ?: credential.availability.statusBadgeLabel(),
+                        enabled = credential.credentialName != null && credential.isDisabled != null && !isUpdating && canToggle,
+                        isUpdating = isUpdating,
+                        onClick = onToggle,
+                    )
+                }
+
+                if (credential.provider == CredentialProvider.CODEX) {
+                    credential.planType?.let { planType ->
+                        Text(
+                            "${planType.replaceFirstChar(Char::uppercase)} plan",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val quota = credential.codexQuota
+                    if (quota == null || quota.windows.isEmpty()) {
+                        Text(quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        quota.windows.forEach { window ->
+                            QuotaRemainingRow(window.label, window.remainingPercent)
+                        }
+                    }
+                }
+                if (credential.provider == CredentialProvider.ANTIGRAVITY) {
+                    val quota = credential.antigravityQuota
+                    if (quota == null || quota.groups.isEmpty()) {
+                        Text(quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        quota.groups.forEach { group ->
+                            QuotaRemainingRow(group.label, group.remainingPercent)
+                        }
+                    }
+                }
+            }
+            if (isUpdating) {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center).size(24.dp),
+                    strokeWidth = 2.dp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuotaRemainingRow(label: String, remainingPercent: Int?) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(remainingPercent?.let { "$it% left" } ?: "Unavailable", style = MaterialTheme.typography.labelMedium)
+        }
+        remainingPercent?.let { percent ->
+            QuotaProgressBar(percent)
+        }
+    }
+}
+
+@Composable
+private fun QuotaProgressBar(percent: Int) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(percent.coerceIn(0, 100) / 100f)
+                .fillMaxHeight()
+                .background(MaterialTheme.colorScheme.primary),
+        )
+    }
+}
+
+private fun CredentialAvailability.statusBadgeLabel(): String = when (this) {
+    CredentialAvailability.AVAILABLE -> "Enabled"
+    CredentialAvailability.DISABLED -> "Disabled"
+    CredentialAvailability.UNAVAILABLE -> "Unavailable"
+    CredentialAvailability.UNKNOWN -> "Unknown"
+}
+
+@Composable
+private fun AvailabilityBadge(
+    availability: CredentialAvailability,
+    label: String,
+    enabled: Boolean,
+    isUpdating: Boolean,
+    onClick: () -> Unit,
+) {
+    val (containerColor, contentColor) = when (availability) {
+        CredentialAvailability.AVAILABLE -> {
+            MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        }
+        CredentialAvailability.DISABLED,
+        CredentialAvailability.UNAVAILABLE,
+        -> {
+            MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        }
+        CredentialAvailability.UNKNOWN -> {
+            MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    }
+
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 40.dp)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClickLabel = if (label == "Disabled") "Enable credential" else "Disable credential",
+                onClick = onClick,
+            ),
+        color = containerColor,
+        contentColor = contentColor,
+        shape = MaterialTheme.shapes.small,
+        shadowElevation = 0.dp,
+    ) {
+        Text(
+            text = if (isUpdating) "Updating…" else label,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .heightIn(min = 20.dp),
+        )
+    }
+}
+
+@Composable
+private fun formatRefreshTimestamp(epochMs: Long?): String {
+    if (epochMs == null) return "Never"
+    val formatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+        .withZone(ZoneId.systemDefault())
+    return formatter.format(Instant.ofEpochMilli(epochMs))
+}
+
+private fun formatResetTimestamp(epochSeconds: Long): String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+    .withZone(ZoneId.systemDefault()).format(Instant.ofEpochSecond(epochSeconds))
+
+private fun formatProviderResetTime(value: String): String = runCatching {
+    DateTimeFormatter.ofPattern("EEE, h:mm a")
+        .withZone(ZoneId.systemDefault())
+        .format(Instant.parse(value))
+}.getOrDefault(value)
+
+@Preview(showBackground = true)
+@Composable
+private fun DashboardScreenContentPreview() {
+    CLIProxyMonitorTheme {
+        DashboardScreenContent(
+            state = DashboardUiState(
+                status = DashboardStatus.READY,
+                isConfigured = true,
+                serverBaseUrl = "http://100.98.138.66:8317",
+                isReachable = true,
+                isAuthenticated = true,
+                lastSuccessfulRefreshEpochMs = 1_700_000_000_000L,
+                credentials = listOf(
+                    CredentialCardUiModel(
+                        provider = CredentialProvider.CODEX,
+                        providerLabel = "Codex",
+                        statusLabel = "active",
+                        availability = CredentialAvailability.AVAILABLE,
+                        availabilityLabel = "Available",
+                        accountIdentityLabel = "codex-user@example.com",
+                        authIndex = "0",
+                        planType = "plus",
+                        codexQuota = CodexQuota(
+                            windows = listOf(
+                                CodexQuotaWindow("5-hour limit", 68, 1_700_000_120L),
+                                CodexQuotaWindow("Weekly limit", 41, 1_700_604_800L),
+                            ),
+                        ),
+                    ),
+                    CredentialCardUiModel(
+                        provider = CredentialProvider.ANTIGRAVITY,
+                        providerLabel = "Antigravity",
+                        statusLabel = "Unavailable",
+                        availability = CredentialAvailability.UNKNOWN,
+                        availabilityLabel = "Unavailable",
+                        accountIdentityLabel = "ag-user@example.com",
+                        projectId = "cloud-project-1",
+                        antigravityQuota = AntigravityQuota(
+                            groups = listOf(
+                                AntigravityQuotaGroup("Gemini 2.5 Pro", 32, "2026-12-19T00:00:00Z", "5 hours"),
+                                AntigravityQuotaGroup("Gemini 2.5 Flash", 88, "2026-12-19T03:00:00Z", "5 hours"),
+                            ),
+                        ),
+                    ),
+                ),
+                otherCredentialCount = 1,
+            ),
+            onRefresh = {},
+            onConfigureConnection = {},
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}

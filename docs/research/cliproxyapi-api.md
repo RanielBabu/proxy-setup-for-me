@@ -92,6 +92,8 @@ Sources: [CLIProxyAPI maintainer instructions for per-account Codex usage](https
 
 For Antigravity, the Management Center queries Google Cloud Code's internal endpoint `https://daily-cloudcode-pa.googleapis.com/v1internal:retrieveUserQuotaSummary` through `POST /v8/management/requests/api-call`, selecting the credential by `auth_index` and sending a JSON body with its `project_id`. The returned groups can contain `remainingFraction`, `resetTime`, and window information. This is a Google internal endpoint, not a documented public quota API. Responses can be partial: a successful response may omit the Gemini quota group, so a 200 response alone does not prove the quota data is complete.
 
+The current Management Center sends `Authorization: Bearer $TOKEN$`, `Content-Type: application/json`, and an Antigravity Hub `User-Agent`; it tries the daily, sandbox, and standard Cloud Code hosts and continues past partial results. Its Antigravity provider also excludes disabled credential files. The Android client follows these behaviors and reports disabled credentials as unavailable without probing them. Sources: [Management Center Antigravity quota flow](https://raw.githubusercontent.com/router-for-me/Cli-Proxy-API-Management-Center/main/src/features/quota/providers/antigravity/data.ts), [Management Center quota request headers and host list](https://raw.githubusercontent.com/router-for-me/Cli-Proxy-API-Management-Center/main/src/utils/quota/constants.ts).
+
 If the configured credential is an AI Studio API key, Vertex credential, Gemini CLI integration, or another Google provider type, do not assume the Antigravity probe applies. Research that credential's supported quota source separately.
 
 Sources: [CLIProxyAPI Management Center quota providers](https://github.com/router-for-me/Cli-Proxy-API-Management-Center), [Antigravity quota implementation](https://raw.githubusercontent.com/router-for-me/Cli-Proxy-API-Management-Center/main/src/features/quota/providers/antigravity/data.ts), [documented partial-response behavior](https://github.com/router-for-me/Cli-Proxy-API-Management-Center/issues/499), [CLIProxyAPI configuration for provider credential types](https://help.router-for.me/configuration/options).
@@ -101,6 +103,8 @@ Sources: [CLIProxyAPI Management Center quota providers](https://github.com/rout
 The current usage queue is in-memory and defaults to **60 seconds** of retention, configurable up to **3600 seconds**. Usage aggregation is disabled by default and requires `observability.usage.usage-statistics-enabled: true`.
 
 `GET /v8/management/observability/usage/queue?count=N` removes the returned records from the queue. If the phone polls it, another consumer will not receive those events. The Android app should treat queue results as current or recent usage only; it should not promise durable history or seven-day totals. If the queue is empty or usage aggregation is disabled, show usage as unavailable rather than zero.
+
+V1 deliberately omits per-request token totals and does not call this endpoint, preserving its events for any other usage consumer.
 
 Sources: [Management API v8 usage section](https://help.router-for.me/management/apiv8), [usage configuration options](https://help.router-for.me/configuration/options).
 

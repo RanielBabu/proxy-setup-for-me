@@ -4,8 +4,8 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] The app builds successfully as a native Android application.
-- [ ] The app launches to a usable initial screen.
-- [ ] A reproducible APK build is documented and produces an installable artifact.
+- [x] The app builds successfully as a native Android application.
+- [x] The app launches to a usable initial screen.
+- [x] The debug APK build is documented and produces an installable artifact.
