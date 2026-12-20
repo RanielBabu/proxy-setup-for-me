@@ -5,7 +5,6 @@ import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -289,27 +288,20 @@ class BehaviorUiTest {
     }
 
     private fun setField(label: String, value: String) {
-        if (label != "Management key") {
-            UiScrollable(UiSelector().scrollable(true))
-                .setAsVerticalList()
-                .scrollIntoView(UiSelector().text(label))
-        }
+        // Compose screens do not always expose a UiScrollable node. Use physical swipes
+        // instead, then resolve the editable controls from a fresh accessibility tree.
+        if (label != "Server address (Tailscale IP or host)") scrollFormToBottom()
         if (label == "Management key") {
             // The status summary repeats this label; select the password input itself so focus
             // cannot remain on the port field after tapping the summary text.
-            UiScrollable(UiSelector().scrollable(true))
-                .setAsVerticalList()
-                .scrollToEnd(3)
-            val passwordField = device.findObject(UiSelector().className("android.widget.EditText").instance(2))
+            val passwordField = findEditable(2)
             assertTrue("Missing password input for: $label", passwordField.exists())
             passwordField.click()
             assertTrue("Password input did not receive focus", passwordField.isFocused)
             setEditableText(passwordField, value)
         } else {
             val fieldIndex = if (label == "Server address (Tailscale IP or host)") 0 else 1
-            val textField = device.findObject(
-                UiSelector().className("android.widget.EditText").instance(fieldIndex),
-            )
+            val textField = findEditable(fieldIndex)
             assertTrue("Missing editable field $fieldIndex for: $label", textField.exists())
             textField.click()
             setEditableText(textField, value)
@@ -339,6 +331,35 @@ class BehaviorUiTest {
         device.pressBack()
     }
 
+    private fun findEditable(index: Int): androidx.test.uiautomator.UiObject {
+        var candidate = device.findObject(UiSelector().className("android.widget.EditText").instance(index))
+        repeat(8) {
+            candidate = device.findObject(UiSelector().className("android.widget.EditText").instance(index))
+            if (candidate.exists()) return candidate
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight * 4 / 5,
+                device.displayWidth / 2,
+                device.displayHeight / 4,
+                20,
+            )
+        }
+        return candidate
+    }
+
+    private fun scrollFormToBottom() {
+        repeat(5) {
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight * 4 / 5,
+                device.displayWidth / 2,
+                device.displayHeight / 4,
+                20,
+            )
+            device.waitForIdle(300)
+        }
+    }
+
     private fun setEditableText(field: androidx.test.uiautomator.UiObject, value: String) {
         field.clearTextField()
         field.click()
@@ -360,12 +381,16 @@ class BehaviorUiTest {
 
     private fun click(label: String) {
         var target = device.wait(Until.findObject(By.text(label)), 1_000)
-        if (target == null) {
-            device.pressBack()
-            UiScrollable(UiSelector().scrollable(true))
-                .setAsVerticalList()
-                .scrollIntoView(UiSelector().text(label))
-            target = device.wait(Until.findObject(By.text(label)), 3_000)
+        repeat(8) {
+            if (target != null) return@repeat
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight * 4 / 5,
+                device.displayWidth / 2,
+                device.displayHeight / 4,
+                20,
+            )
+            target = device.wait(Until.findObject(By.text(label)), 500)
         }
         assertNotNull("Missing accessible control: $label", target)
         target!!.click()

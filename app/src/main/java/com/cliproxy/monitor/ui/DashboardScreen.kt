@@ -72,7 +72,7 @@ fun DashboardScreen(
     val state by controller.state.collectAsState()
 
     LaunchedEffect(controller) {
-        controller.refresh()
+        controller.refreshIfNeeded()
     }
 
     DashboardScreenContent(
@@ -109,25 +109,31 @@ fun DashboardScreenContent(
             return@Column
         }
 
-        if (state.isStale) {
-            Text(
-                text = "Showing saved data from ${formatRefreshTimestamp(state.lastSuccessfulRefreshEpochMs)}. Refresh failed; this data may be stale.",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-
         state.errorBanner?.let { banner ->
             DashboardErrorCard(banner = banner)
         }
 
         LowestLimitsSection(
             credentials = state.credentials,
-            isRefreshing = state.isRefreshing,
-            onRefresh = onRefresh,
         )
 
-        Text("Codex & Antigravity Credentials", style = MaterialTheme.typography.titleLarge)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "Codex & Antigravity Credentials",
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onRefresh,
+                enabled = !state.isRefreshing && !state.isLoadingQuotas,
+            ) {
+                if (state.isRefreshing || state.isLoadingQuotas) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh dashboard")
+                }
+            }
+        }
 
         if (state.credentials.isEmpty()) {
             EmptyCredentialsCard(status = state.status)
@@ -136,7 +142,8 @@ fun DashboardScreenContent(
                 CredentialOverviewCard(
                     credential = credential,
                     isUpdating = credential.credentialName in state.updatingCredentialNames,
-                    canToggle = !state.isRefreshing,
+                    canToggle = !state.isRefreshing && !state.isLoadingQuotas,
+                    isLoadingQuotas = state.isLoadingQuotas,
                     onToggle = { onToggleCredential(credential) },
                 )
             }
@@ -153,8 +160,6 @@ private data class LowestLimit(
 @Composable
 private fun LowestLimitsSection(
     credentials: List<CredentialCardUiModel>,
-    isRefreshing: Boolean,
-    onRefresh: () -> Unit,
 ) {
     val allCodexCredentials = credentials.filter { it.provider == CredentialProvider.CODEX }
     val allAntigravityCredentials = credentials.filter { it.provider == CredentialProvider.ANTIGRAVITY }
@@ -168,13 +173,6 @@ private fun LowestLimitsSection(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = onRefresh, enabled = !isRefreshing) {
-                if (isRefreshing) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                } else {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh quotas")
-                }
-            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             LowestLimitCard(
@@ -366,6 +364,7 @@ private fun CredentialOverviewCard(
     credential: CredentialCardUiModel,
     isUpdating: Boolean,
     canToggle: Boolean,
+    isLoadingQuotas: Boolean,
     onToggle: () -> Unit,
 ) {
     val cardColor by animateColorAsState(
@@ -451,7 +450,7 @@ private fun CredentialOverviewCard(
                     }
                     val quota = credential.codexQuota
                     if (quota == null || quota.windows.isEmpty()) {
-                        Text(quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
+                        Text(if (isLoadingQuotas) "Quota loading…" else quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
                     } else {
                         quota.windows.forEach { window ->
                             QuotaRemainingRow(window.label, window.remainingPercent)
@@ -461,7 +460,7 @@ private fun CredentialOverviewCard(
                 if (credential.provider == CredentialProvider.ANTIGRAVITY) {
                     val quota = credential.antigravityQuota
                     if (quota == null || quota.groups.isEmpty()) {
-                        Text(quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
+                        Text(if (isLoadingQuotas) "Quota loading…" else quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
                     } else {
                         quota.groups.forEach { group ->
                             QuotaRemainingRow(group.label, group.remainingPercent)

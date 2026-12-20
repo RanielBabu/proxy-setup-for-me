@@ -22,12 +22,12 @@ These visible labels and descriptions are part of the app's accessibility contra
 | Connection | **Save & Test Connection** | Save details and check server health and management authentication. |
 | Connection | **Refresh connection status** | Refresh the overview. |
 | Dashboard | **Codex & Antigravity Credentials** | Start of the supported account list. |
-| Dashboard | **Lowest remaining** | Summary of the most constrained supported provider limit. |
+| Dashboard | **Codex & Antigravity Credentials** | Start of the supported account list and the row containing the dashboard refresh button. |
 | Account card | **Enabled** / **Disabled** | Current credential status; selecting it requests the opposite status. |
 
 The labels above identify accessible UI controls as well as visible text. Editable fields must be discoverable as editable controls associated with their labels. A successful connection test opens Dashboard; a failed test leaves the user on Connection settings so the failure can be read and corrected. The enabled/disabled status control must be discoverable by its visible status label and behave as a button.
 
-Failure checks should assert the meaning of the message, not incidental punctuation or styling. For example, a rejected key must be identified as authentication failure, and an unreachable host must be identified as a connection failure. When old data is shown, the visible stale notice must identify it as saved data from the previous successful refresh.
+Failure checks should assert the meaning of the message, not incidental punctuation or styling. For example, a rejected key must be identified as authentication failure, and an unreachable host must be identified as a connection failure. When old data is shown after a failed refresh, the account data and original successful-refresh time must remain available while the latest failure is explained.
 
 ## Scenarios to cover
 
@@ -39,12 +39,12 @@ Failure checks should assert the meaning of the message, not incidental punctuat
 | Invalid address, port, or missing key | The relevant input is explained and no connection request is made. |
 | Missing account fields | The app shows unknown or unavailable information instead of guessing. |
 | Successful server refresh | Health, supported accounts, quota results, and the successful-refresh time are updated. |
-| Failed refresh after a previous success | Prior data and its timestamp remain visible and are marked stale. |
+| Failed refresh after a previous success | Prior data and its timestamp remain visible, and the failure is explained without replacing the successful result. |
 | Server address changed | Cached information belonging to the previous server is not displayed as current. |
 | Codex account quota lookup | The result is associated with the selected account and displays supported windows and reset information. |
 | Antigravity response lacks Gemini quota | The quota remains unavailable; a generic successful response is not presented as complete Gemini data. |
 | Disabled Antigravity account | It is shown as disabled and receives no quota probe. |
-| Dashboard opens or the Connection summary is refreshed | The app updates the overview without reading the consuming usage queue or invoking inference. |
+| Dashboard opens or the Connection summary is refreshed | The app updates the overview without reading the consuming usage queue or invoking inference. Dashboard entry may reuse a successful result younger than 30 seconds. |
 | User changes an account's enabled state | Only the credential status operation is sent; a successful change is followed by a refresh. |
 
 ## Controlled server for end-to-end tests

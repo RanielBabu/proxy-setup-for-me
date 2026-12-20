@@ -38,6 +38,19 @@ sealed interface OverviewFetchResult {
  * Network client seam for fetching server health and credential overview.
  */
 interface CliProxyOverviewClient {
+    /** Fetches health and credentials without waiting for provider quota APIs. */
+    suspend fun fetchCredentials(
+        config: ServerConnectionConfig,
+        managementKey: String,
+    ): OverviewFetchResult = fetchOverview(config, managementKey)
+
+    /** Enriches an already fetched credential snapshot with provider quotas. */
+    suspend fun fetchQuotas(
+        config: ServerConnectionConfig,
+        managementKey: String,
+        snapshot: ServerHealthSnapshot,
+    ): OverviewFetchResult = OverviewFetchResult.Success(snapshot)
+
     suspend fun fetchOverview(
         config: ServerConnectionConfig,
         managementKey: String,

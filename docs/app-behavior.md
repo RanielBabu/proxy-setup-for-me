@@ -12,7 +12,7 @@ A successful connection test means both that the server answered its health chec
 
 ## Dashboard and refresh
 
-The bottom navigation has **Dashboard** and **Connection** destinations, with Dashboard selected when the app opens. The Dashboard automatically refreshes server health and account information when it is shown. The refresh control on Connection settings can also start an update. While an update is running, the refresh control is unavailable. Returning from Connection to Dashboard shows the dashboard destination and refreshes its information.
+The bottom navigation has **Dashboard** and **Connection** destinations, with Dashboard selected when the app opens. Dashboard entry refreshes when its successful result is older than 30 seconds. The refresh button beside **Codex & Antigravity Credentials** always starts an update. While an update is running, that button is unavailable. Returning from Connection to Dashboard uses the same freshness rule.
 
 Connection settings are initially collapsed under **Server settings**. Expanding them reveals the scheme selector, **Server address (Tailscale IP or host)**, **Port**, and **Management key** fields, plus **Save & Test Connection** and **Save** actions. The key starts hidden; **Show** and **Hide** control whether its value is visible. The connection summary has a refresh control labelled **Refresh connection status**.
 
@@ -20,7 +20,7 @@ After a successful refresh, the connection summary shows whether the server is r
 
 If the server is configured but has not reported any supported accounts, the Dashboard explains that account data is unavailable. Other provider types are not presented as Codex or Antigravity accounts.
 
-The most recent successful result is kept on the device for the configured server. When a refresh fails, that result remains visible with its original timestamp and a clear stale-data notice. The latest failure is also explained. A cached result for a different server must not be shown. A failed attempt does not become the new successful-refresh time.
+The most recent successful result is kept on the device for the configured server. When a refresh fails, that result remains visible with its original timestamp and the latest failure is explained. The dashboard does not add a separate stale-data banner. A cached result for a different server must not be shown. A failed attempt does not become the new successful-refresh time.
 
 ## Account limits
 
@@ -49,7 +49,7 @@ Failures should keep their meaning clear to the user:
 - A missing management route means the server answered but the expected credential endpoint was unavailable.
 - A malformed credential response is an unexpected server response, not an empty account list.
 - An individual provider quota failure leaves that account's quota unavailable while preserving other successfully loaded server and account information.
-- When older successful data exists, refresh failures preserve it and identify it as stale.
+- When older successful data exists, refresh failures preserve it and identify the failure without hiding the account data.
 
 ## Related documentation
 

@@ -17,6 +17,9 @@ import java.util.concurrent.TimeUnit
 import javax.net.ssl.SSLException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -89,6 +92,12 @@ class OkHttpCliProxyApiClient(
     private val parser: CredentialsResponseParser = CredentialsResponseParser(),
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : CliProxyConnectionClient, CliProxyOverviewClient {
+    private val quotaHttpClient: OkHttpClient = httpClient.newBuilder()
+        .connectTimeout(3, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .writeTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(5, TimeUnit.SECONDS)
+        .build()
 
     override suspend fun setCredentialDisabled(
         config: ServerConnectionConfig,
@@ -153,23 +162,14 @@ class OkHttpCliProxyApiClient(
         }
     }
 
-    override suspend fun fetchOverview(
+    override suspend fun fetchCredentials(
         config: ServerConnectionConfig,
         managementKey: String,
     ): OverviewFetchResult = withContext(ioDispatcher) {
         when (val outcome = executeHealthAndCredentialsCheck(config, managementKey)) {
             is CredentialsFetchOutcome.Success -> when (val parsed = parser.parse(outcome.rawBody)) {
                 is CredentialsParseResult.Success -> {
-                    val credentials = parsed.credentials.map { credential ->
-                        when {
-                            credential.authIndex.isNullOrBlank() && credential.provider == CredentialProvider.ANTIGRAVITY -> credential.copy(antigravityQuota = AntigravityQuota(emptyList(), "Auth index unavailable"))
-                            credential.authIndex.isNullOrBlank() -> credential
-                            credential.provider == CredentialProvider.CODEX -> credential.copy(codexQuota = fetchCodexQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, accountId = credential.chatgptAccountId))
-                            credential.provider == CredentialProvider.ANTIGRAVITY && credential.availability == CredentialAvailability.DISABLED -> credential.copy(antigravityQuota = AntigravityQuota(emptyList(), "Credential is disabled in CLIProxyAPI; enable it to query quota."))
-                            credential.provider == CredentialProvider.ANTIGRAVITY -> credential.copy(antigravityQuota = fetchAntigravityQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, projectId = credential.projectId))
-                            else -> credential
-                        }
-                    }
+                    val credentials = parsed.credentials
                     val otherCount = credentials.count { it.provider is CredentialProvider.OTHER }
                     OverviewFetchResult.Success(
                         snapshot = ServerHealthSnapshot(
@@ -204,6 +204,38 @@ class OkHttpCliProxyApiClient(
                 reason = outcome.reason,
                 detail = outcome.detail,
             )
+        }
+    }
+
+    override suspend fun fetchQuotas(
+        config: ServerConnectionConfig,
+        managementKey: String,
+        snapshot: ServerHealthSnapshot,
+    ): OverviewFetchResult = withContext(ioDispatcher) {
+        val credentials = coroutineScope {
+            snapshot.credentials.map { credential ->
+                async {
+                    when {
+                        credential.authIndex.isNullOrBlank() && credential.provider == CredentialProvider.ANTIGRAVITY -> credential.copy(antigravityQuota = AntigravityQuota(emptyList(), "Auth index unavailable"))
+                        credential.authIndex.isNullOrBlank() -> credential
+                        credential.provider == CredentialProvider.CODEX -> credential.copy(codexQuota = fetchCodexQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, accountId = credential.chatgptAccountId))
+                        credential.provider == CredentialProvider.ANTIGRAVITY && credential.availability == CredentialAvailability.DISABLED -> credential.copy(antigravityQuota = AntigravityQuota(emptyList(), "Credential is disabled in CLIProxyAPI; enable it to query quota."))
+                        credential.provider == CredentialProvider.ANTIGRAVITY -> credential.copy(antigravityQuota = fetchAntigravityQuota(baseUrl = config.baseUrl(), key = managementKey, authIndex = credential.authIndex, projectId = credential.projectId))
+                        else -> credential
+                    }
+                }
+            }.awaitAll()
+        }
+        OverviewFetchResult.Success(snapshot.copy(credentials = credentials))
+    }
+
+    override suspend fun fetchOverview(
+        config: ServerConnectionConfig,
+        managementKey: String,
+    ): OverviewFetchResult {
+        return when (val credentials = fetchCredentials(config, managementKey)) {
+            is OverviewFetchResult.Success -> fetchQuotas(config, managementKey, credentials.snapshot)
+            else -> credentials
         }
     }
 
@@ -409,7 +441,7 @@ class OkHttpCliProxyApiClient(
             .header("Authorization", "Bearer $managementKey")
             .header("Accept", APPLICATION_JSON)
             .build()
-        return httpClient.newCall(request).execute().use(parseResponse)
+        return quotaHttpClient.newCall(request).execute().use(parseResponse)
     }
 
     private fun Response.readBodySnippet(): String =

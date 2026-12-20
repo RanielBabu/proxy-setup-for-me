@@ -62,6 +62,7 @@ data class DashboardUiState(
     val isConfigured: Boolean = false,
     val serverBaseUrl: String? = null,
     val isRefreshing: Boolean = false,
+    val isLoadingQuotas: Boolean = false,
     val isReachable: Boolean? = null,
     val isAuthenticated: Boolean? = null,
     val lastSuccessfulRefreshEpochMs: Long? = null,
@@ -86,6 +87,17 @@ class DashboardController(
 
     /** Observable UI state for Compose and unit tests. */
     val state: StateFlow<DashboardUiState> = _state.asStateFlow()
+
+    /** Refreshes on dashboard entry only when the current result is older than the freshness window. */
+    fun refreshIfNeeded(maxAgeMs: Long = DASHBOARD_FRESHNESS_WINDOW_MS) {
+        val stored = repository.load()
+        val current = _state.value
+        val isFresh = stored.isConfigured &&
+            current.serverBaseUrl == stored.config.baseUrl() &&
+            current.status == DashboardStatus.READY &&
+            current.lastSuccessfulRefreshEpochMs?.let { clock() - it < maxAgeMs } == true
+        if (!isFresh) refresh()
+    }
 
     fun refresh() {
         val stored = repository.load()
@@ -115,8 +127,18 @@ class DashboardController(
         }
 
         scope.launch {
-            val result = overviewClient.fetchOverview(config = config, managementKey = managementKey)
-            applyFetchResult(config = config, result = result)
+            val result = overviewClient.fetchCredentials(config = config, managementKey = managementKey)
+            if (result is OverviewFetchResult.Success) {
+                applyCredentials(config = config, snapshot = result.snapshot)
+                val quotaResult = overviewClient.fetchQuotas(
+                    config = config,
+                    managementKey = managementKey,
+                    snapshot = result.snapshot,
+                )
+                applyQuotaResult(config = config, result = quotaResult)
+            } else {
+                applyFetchResult(config = config, result = result)
+            }
         }
     }
 
@@ -181,35 +203,8 @@ class DashboardController(
     ) {
         when (result) {
             is OverviewFetchResult.Success -> {
-                val snapshot = result.snapshot
-                val cards = snapshot.credentials
-                    .filter {
-                        it.provider == CredentialProvider.CODEX ||
-                            it.provider == CredentialProvider.ANTIGRAVITY
-                    }
-                    .map { it.toCardUiModel() }
-                    .sortedWith(
-                        compareBy<CredentialCardUiModel> { it.providerLabel }
-                            .thenBy { it.isDisabled == true },
-                    )
-
-                _state.update {
-                    it.copy(
-                        status = DashboardStatus.READY,
-                        isConfigured = true,
-                        serverBaseUrl = config.baseUrl(),
-                        isRefreshing = false,
-                        isReachable = snapshot.reachable,
-                        isAuthenticated = snapshot.authenticated,
-                        lastSuccessfulRefreshEpochMs = clock(),
-                        credentials = cards,
-                        otherCredentialCount = snapshot.otherCredentialCount,
-                        errorBanner = null,
-                        isStale = false,
-                        updatingCredentialNames = emptySet(),
-                    )
-                }
-                cache.save(_state.value.toCacheSnapshot(config.baseUrl()))
+                applyCredentials(config, result.snapshot)
+                applyQuotaResult(config, result)
             }
 
             is OverviewFetchResult.InvalidCredentials -> {
@@ -250,6 +245,65 @@ class DashboardController(
                         detail = result.detail,
                     ),
                 )
+            }
+        }
+    }
+
+    private fun applyCredentials(config: ServerConnectionConfig, snapshot: ServerHealthSnapshot) {
+        val cards = snapshot.credentials
+            .filter { it.provider == CredentialProvider.CODEX || it.provider == CredentialProvider.ANTIGRAVITY }
+            .map { it.toCardUiModel() }
+            .sortedWith(compareBy<CredentialCardUiModel> { it.providerLabel }.thenBy { it.isDisabled == true })
+
+        _state.update {
+            it.copy(
+                status = DashboardStatus.READY,
+                isConfigured = true,
+                serverBaseUrl = config.baseUrl(),
+                isRefreshing = false,
+                isLoadingQuotas = true,
+                isReachable = snapshot.reachable,
+                isAuthenticated = snapshot.authenticated,
+                lastSuccessfulRefreshEpochMs = clock(),
+                credentials = cards,
+                otherCredentialCount = snapshot.otherCredentialCount,
+                errorBanner = null,
+                isStale = false,
+                updatingCredentialNames = emptySet(),
+            )
+        }
+        cache.save(_state.value.toCacheSnapshot(config.baseUrl()))
+    }
+
+    private fun applyQuotaResult(config: ServerConnectionConfig, result: OverviewFetchResult) {
+        when (result) {
+            is OverviewFetchResult.Success -> {
+                val quotaByName = result.snapshot.credentials.associateBy { it.name }
+                _state.update { current ->
+                    current.copy(
+                        isLoadingQuotas = false,
+                        credentials = current.credentials.map { card ->
+                            val enriched = card.credentialName?.let(quotaByName::get)
+                            if (enriched == null) card else card.copy(
+                                codexQuota = enriched.codexQuota,
+                                antigravityQuota = enriched.antigravityQuota,
+                            )
+                        },
+                        errorBanner = null,
+                    )
+                }
+                cache.save(_state.value.toCacheSnapshot(config.baseUrl()))
+            }
+            else -> {
+                _state.update {
+                    it.copy(
+                        isLoadingQuotas = false,
+                        errorBanner = DashboardErrorBanner(
+                            title = "Quota data unavailable",
+                            detail = "Credentials loaded successfully. Quota providers did not respond, so try refreshing quotas later.",
+                        ),
+                    )
+                }
             }
         }
     }
@@ -303,3 +357,4 @@ private fun CredentialOverview.toCardUiModel(): CredentialCardUiModel {
 }
 
 private const val UNAVAILABLE_LABEL = "Unavailable"
+private const val DASHBOARD_FRESHNESS_WINDOW_MS = 30_000L
