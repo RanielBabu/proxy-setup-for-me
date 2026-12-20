@@ -127,7 +127,7 @@ fun DashboardScreenContent(
             onRefresh = onRefresh,
         )
 
-        Text("Credentials", style = MaterialTheme.typography.titleLarge)
+        Text("Codex & Antigravity Credentials", style = MaterialTheme.typography.titleLarge)
 
         if (state.credentials.isEmpty()) {
             EmptyCredentialsCard(status = state.status)

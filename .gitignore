@@ -11,3 +11,10 @@ local.properties
 keystore.properties
 captures/
 release-apks/
+
+# Local emulator recordings and test output
+emulator-recordings/
+test-logs/
+emulator-test-*.mp4
+recording-*.gesture-telemetry.json
+screenrecord.pid

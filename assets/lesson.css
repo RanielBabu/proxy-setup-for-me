@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light;
+  --ink: #20302e;
+  --muted: #536460;
+  --paper: #fbfaf6;
+  --panel: #f0f3ef;
+  --line: #d7dfda;
+  --accent: #087e72;
+  --accent-soft: #d9f0ea;
+  --warning: #a35131;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--ink); background: var(--paper); line-height: 1.58; }
+main { width: min(780px, calc(100% - 36px)); margin: 42px auto 72px; }
+.eyebrow { color: var(--accent); font-size: .76rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+h1 { max-width: 700px; margin: 8px 0 12px; font: 500 clamp(2.25rem, 7vw, 3.8rem)/1.06 Georgia, serif; letter-spacing: -.035em; }
+h2 { margin: 34px 0 10px; font: 500 1.65rem/1.2 Georgia, serif; }
+p { margin: 10px 0; }
+.lede { max-width: 660px; color: var(--muted); font-size: 1.12rem; }
+.rule { height: 1px; margin: 28px 0; background: var(--line); }
+.card { margin: 20px 0; padding: 20px 22px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); }
+.note { border-left: 4px solid var(--accent); padding-left: 15px; }
+.warn { color: var(--warning); font-weight: 650; }
+.flow { display: grid; gap: 8px; margin: 16px 0; }
+.step { display: flex; align-items: flex-start; gap: 12px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.step b { color: var(--accent); min-width: 22px; }
+.step small { display: block; color: var(--muted); }
+code { padding: .1em .35em; border-radius: 4px; background: #e6ece8; font-size: .92em; }
+table { width: 100%; border-collapse: collapse; margin: 14px 0; font-size: .94rem; }
+th, td { padding: 10px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-size: .78rem; letter-spacing: .07em; text-transform: uppercase; }
+.question { font-size: 1.18rem; font-weight: 700; }
+.choices { display: grid; gap: 9px; margin-top: 14px; }
+.choices button { width: 100%; padding: 13px 15px; border: 1px solid #b9c8c1; border-radius: 10px; background: #fff; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.choices button:hover, .choices button:focus-visible { outline: 3px solid #9ddbd0; border-color: var(--accent); }
+.feedback { min-height: 52px; margin-top: 12px; color: var(--muted); }
+a { color: #066c62; text-underline-offset: 3px; }
+footer { margin-top: 36px; padding-top: 15px; border-top: 1px solid var(--line); color: var(--muted); font-size: .92rem; }
+@media print { body { background: white; } main { width: 100%; margin: 0; } .choices { display: none; } }

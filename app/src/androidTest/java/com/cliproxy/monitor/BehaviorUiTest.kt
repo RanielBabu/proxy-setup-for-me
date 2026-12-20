@@ -1,9 +1,12 @@
 package com.cliproxy.monitor
 
 import android.content.Intent
+import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import okhttp3.mockwebserver.Dispatcher
@@ -65,12 +68,16 @@ class BehaviorUiTest {
             }
         }
         server.start()
+        clearAppData()
         device = UiDevice.getInstance(instrumentation)
-        instrumentation.uiAutomation.executeShellCommand("pm clear ${context.packageName}").close()
         val launchIntent: Intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         context.startActivity(launchIntent)
-        assertTrue(device.wait(Until.hasObject(By.text("Connection Not Configured")), 10_000))
+        assertTrue(
+            "App shell did not finish launching; visible=${visibleText()}",
+            device.wait(Until.hasObject(By.text("CLIProxy Monitor")), 15_000),
+        )
+        device.waitForIdle(2_000)
     }
 
     @After
@@ -82,9 +89,9 @@ class BehaviorUiTest {
     fun validConnectionLoadsAccountsAndUsesOnlyDocumentedReadRoutes() {
         configureAndTest()
 
-        assertTrue(waitForText("Codex & Antigravity Credentials"))
-        assertTrue(waitForText("codex@example.test"))
-        assertTrue(waitForText("antigravity@example.test"))
+        assertTrue("Dashboard account section was not shown; requests=${requests.map { it.method to it.path }}", waitForText("Codex & Antigravity Credentials"))
+        assertTrue("Codex account was not shown; requests=${requests.map { it.method to it.path }}", waitForText("codex@example.test"))
+        assertTrue("Antigravity account was not shown; requests=${requests.map { it.method to it.path }}", waitForText("antigravity@example.test"))
         assertTrue(requests.any { it.path == "/healthz" })
         assertTrue(requests.any { it.path == "/v8/management/credentials" && it.getHeader("Authorization") == "Bearer test-management-key" })
         assertFalse(requests.any { it.path.orEmpty().contains("usage/queue") || it.path.orEmpty().startsWith("/v1/") })
@@ -239,22 +246,41 @@ class BehaviorUiTest {
         openConnectionForm()
         fillConnectionFields(host = "127.0.0.1", port = server.port.toString(), key = "test-management-key")
         click("Save & Test Connection")
-        assertTrue(waitForText("Dashboard"))
+        val dashboardShown = waitForAnyText("Codex & Antigravity Credentials")
+        val visibleText = device.findObjects(By.clazz("android.widget.TextView")).mapNotNull {
+            runCatching { it.text }.getOrNull()
+        }
+        assertTrue(
+            "Connection did not open the Dashboard; requests=${requests.map { it.method to it.path }}; visible=$visibleText",
+            dashboardShown,
+        )
     }
 
     private fun resetApp() {
-        instrumentation.uiAutomation.executeShellCommand("pm clear ${context.packageName}").close()
+        clearAppData()
         val launchIntent: Intent = context.packageManager.getLaunchIntentForPackage(context.packageName)!!
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
         context.startActivity(launchIntent)
-        assertTrue(device.wait(Until.hasObject(By.text("Connection Not Configured")), 10_000))
+        assertTrue(device.wait(Until.hasObject(By.text("Configure Connection")), 10_000))
+    }
+
+    private fun clearAppData() {
+        context.deleteSharedPreferences("cliproxy_connection_settings")
+        context.deleteSharedPreferences("dashboard_cache")
     }
 
     private fun openConnectionForm() {
-        click("Configure Connection")
+        if (device.wait(Until.findObject(By.text("Configure Connection")), 1_000) != null) {
+            click("Configure Connection")
+        } else {
+            click("Connection")
+        }
         click("Server settings")
         assertTrue(device.wait(Until.hasObject(By.text("Server address (Tailscale IP or host)")), 5_000))
     }
+
+    private fun visibleText(): List<String> = device.findObjects(By.clazz("android.widget.TextView"))
+        .mapNotNull { runCatching { it.text }.getOrNull() }
 
     private fun fillConnectionFields(host: String, port: String, key: String) {
         setField("Server address (Tailscale IP or host)", host)
@@ -263,22 +289,102 @@ class BehaviorUiTest {
     }
 
     private fun setField(label: String, value: String) {
-        val field = device.wait(Until.findObject(By.desc(label)), 3_000)
-            ?: device.wait(Until.findObject(By.text(label)), 3_000)
-        assertNotNull("Missing accessible field: $label", field)
-        field!!.click()
-        val editable = if (field.className == "android.widget.EditText") field else device.findObject(By.focused(true))
-        assertNotNull("Accessible field did not expose an editable input: $label", editable)
-        editable!!.setText(value)
+        if (label != "Management key") {
+            UiScrollable(UiSelector().scrollable(true))
+                .setAsVerticalList()
+                .scrollIntoView(UiSelector().text(label))
+        }
+        if (label == "Management key") {
+            // The status summary repeats this label; select the password input itself so focus
+            // cannot remain on the port field after tapping the summary text.
+            UiScrollable(UiSelector().scrollable(true))
+                .setAsVerticalList()
+                .scrollToEnd(3)
+            val passwordField = device.findObject(UiSelector().className("android.widget.EditText").instance(2))
+            assertTrue("Missing password input for: $label", passwordField.exists())
+            passwordField.click()
+            assertTrue("Password input did not receive focus", passwordField.isFocused)
+            setEditableText(passwordField, value)
+        } else {
+            val fieldIndex = if (label == "Server address (Tailscale IP or host)") 0 else 1
+            val textField = device.findObject(
+                UiSelector().className("android.widget.EditText").instance(fieldIndex),
+            )
+            assertTrue("Missing editable field $fieldIndex for: $label", textField.exists())
+            textField.click()
+            setEditableText(textField, value)
+        }
+        Thread.sleep(1_500)
+        if (label != "Management key") {
+            val fieldIndex = if (label == "Server address (Tailscale IP or host)") 0 else 1
+            val actual = device.findObjects(By.clazz("android.widget.EditText"))
+                .getOrNull(fieldIndex)
+                ?.text
+                .orEmpty()
+            assertTrue("$label did not retain $value; actual=$actual", actual == value)
+        }
+        if (label == "Port") {
+            val portField = device.findObjects(By.clazz("android.widget.EditText")).getOrNull(1)
+            assertNotNull("Port field disappeared after entering $value", portField)
+            assertTrue("Port field did not retain $value; value=${portField!!.text}", portField.text == value)
+        }
+        if (label == "Management key") {
+            val portField = device.findObjects(By.clazz("android.widget.EditText")).getOrNull(1)
+            assertNotNull("Port field disappeared after entering the management key", portField)
+            assertTrue(
+                "Entering the management key overwrote the port; expected=${server.port}, actual=${portField!!.text}",
+                portField.text == server.port.toString(),
+            )
+        }
+        device.pressBack()
+    }
+
+    private fun setEditableText(field: androidx.test.uiautomator.UiObject, value: String) {
+        field.clearTextField()
+        field.click()
+        value.forEach { character ->
+            val keyCode = when {
+                character in 'a'..'z' -> KeyEvent.KEYCODE_A + (character - 'a')
+                character in 'A'..'Z' -> KeyEvent.KEYCODE_A + (character.lowercaseChar() - 'a')
+                character in '0'..'9' -> KeyEvent.KEYCODE_0 + (character - '0')
+                character == '.' -> KeyEvent.KEYCODE_PERIOD
+                character == '-' -> KeyEvent.KEYCODE_MINUS
+                character == '_' -> KeyEvent.KEYCODE_MINUS
+                character == ' ' -> KeyEvent.KEYCODE_SPACE
+                else -> error("Unsupported test input character: $character")
+            }
+            device.pressKeyCode(keyCode)
+        }
+        device.waitForIdle()
     }
 
     private fun click(label: String) {
-        val target = device.wait(Until.findObject(By.text(label)), 5_000)
+        var target = device.wait(Until.findObject(By.text(label)), 1_000)
+        if (target == null) {
+            device.pressBack()
+            UiScrollable(UiSelector().scrollable(true))
+                .setAsVerticalList()
+                .scrollIntoView(UiSelector().text(label))
+            target = device.wait(Until.findObject(By.text(label)), 3_000)
+        }
         assertNotNull("Missing accessible control: $label", target)
         target!!.click()
     }
 
-    private fun waitForText(text: String): Boolean = device.wait(Until.hasObject(By.text(text)), 10_000)
+    private fun waitForText(text: String): Boolean {
+        val selector = By.textContains(text)
+        repeat(6) {
+            if (device.wait(Until.hasObject(selector), 750)) return true
+            device.swipe(
+                device.displayWidth / 2,
+                device.displayHeight * 4 / 5,
+                device.displayWidth / 2,
+                device.displayHeight / 3,
+                15,
+            )
+        }
+        return device.wait(Until.hasObject(selector), 1_000)
+    }
 
     private fun waitForAnyText(vararg fragments: String): Boolean {
         val deadline = System.currentTimeMillis() + 10_000

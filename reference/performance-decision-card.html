@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Performance decision card</title><link rel="stylesheet" href="../assets/lesson.css"></head>
+<body><main><div class="eyebrow">Quick reference</div><h1>Find the wait. Pick the lever.</h1>
+<p class="lede">Optimize the time until the user gets useful information, then improve total completion time.</p>
+<table><thead><tr><th>What you observe</th><th>Likely lever</th><th>Tradeoff to check</th></tr></thead><tbody>
+<tr><td>First useful screen waits on quota</td><td>Load credentials first; quota later</td><td>Partial data and more UI states</td></tr>
+<tr><td>Several independent requests add up</td><td>Bounded concurrency</td><td>More server/provider load; cancellation and errors</td></tr>
+<tr><td>Same endpoint fetched twice</td><td>Reuse result or avoid redundant refresh</td><td>Staleness and invalidation rules</td></tr>
+<tr><td>Healthy calls are slow</td><td>Find server/network bottleneck</td><td>Lower timeout only hides waiting on failure</td></tr>
+<tr><td>Offline failures take too long</td><td>Set a measured end-to-end failure budget</td><td>Too short can reject valid slow networks</td></tr>
+</tbody></table>
+<div class="card note"><strong>Measure separately:</strong> tap → first useful content; tap → all quotas; each request duration; failure duration. Compare median and slow-tail runs.</div>
+<p><a href="../lessons/0001-where-the-wait-goes.html">Return to lesson 1</a></p></main></body></html>

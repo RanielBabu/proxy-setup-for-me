@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Where the wait goes</title><link rel="stylesheet" href="../assets/lesson.css"></head>
+<body><main>
+<div class="eyebrow">Lesson 01 · Android performance decisions</div>
+<h1>Where does the wait go?</h1>
+<p class="lede">A quick map of this app’s network path, then one choice about what “fast” should mean.</p>
+
+<div class="card"><strong>First, split two clocks.</strong><br><b>First useful screen</b> is when you can see the credentials. <b>Complete refresh</b> is when all quota cards are ready. If the first clock waits for the second, a slow optional request makes the whole app feel slow.</div>
+
+<h2>Trace the current path</h2>
+<p>The app does network work off the UI thread, so it should remain tappable. But background work can still delay the content the user is waiting to see.</p>
+<div class="flow">
+  <div class="step"><b>1</b><div><strong>Save &amp; Test</strong><small><code>/healthz</code> then <code>/v8/management/credentials</code>, in order.</small></div></div>
+  <div class="step"><b>2</b><div><strong>Open Dashboard</strong><small>Dashboard automatically performs those two checks again.</small></div></div>
+  <div class="step"><b>3</b><div><strong>Load quota details</strong><small>Each credential is processed one after another. Codex has a quota call; Antigravity can try up to three provider URLs in order.</small></div></div>
+</div>
+<p class="warn">Each HTTP call has a 20-second whole-call cap. That is an upper bound for one call, not a promise that the whole refresh ends in 20 seconds. Several calls can each consume time.</p>
+<p>So a delay after pressing Save &amp; Test may partly be connection verification and partly the Dashboard’s second fetch plus quota work. We have not measured your phone’s real request durations yet; the source shows what can happen, not which step consumed the time you saw.</p>
+
+<h2>Choose what “fast” means</h2>
+<p class="question">You open the app and want to know your accounts are there. A quota provider is slow today. What should happen?</p>
+<div class="choices">
+  <button data-choice="first">Show credentials as soon as they arrive; show quota loading or unavailable states separately.</button>
+  <button data-choice="parallel">Wait for every quota, but request independent quotas at the same time.</button>
+  <button data-choice="timeout">Keep the combined screen, but shorten timeout budgets so failures return sooner.</button>
+</div>
+<p class="feedback" data-feedback aria-live="polite">Choose one to see what it optimizes and what it costs.</p>
+
+<h2>How to decide with evidence</h2>
+<ol>
+  <li>Measure tap → first credentials and tap → all quotas separately.</li>
+  <li>Record durations for health, credential list, and each quota call, including failed calls.</li>
+  <li>Make one change, then compare repeated runs on the phone under similar network conditions.</li>
+</ol>
+<p>My recommendation for your stated goal is to test <b>credentials first, quotas in the background</b>. It targets perceived speed directly. Keep request timeouts as safety limits, not the first speed knob. Later, bounded concurrency may improve total quota completion if measurements show the serial waits dominate.</p>
+
+<div class="rule"></div>
+<p><strong>Primary reading:</strong> <a href="https://developer.android.com/topic/performance/appstartup/analysis-optimization">Android’s startup analysis and optimization guide</a> explains how to identify long operations and decide whether they belong on the startup path.</p>
+<p>Reference: <a href="../reference/performance-decision-card.html">Performance decision card</a> · Resources: <a href="../RESOURCES.md">curated sources</a></p>
+<footer>Ask me a follow-up about any request, timeout, or tradeoff that still feels unclear. This lesson is about choosing a measurable target before changing the code.</footer>
+</main><script src="../assets/decision-check.js"></script></body></html>
