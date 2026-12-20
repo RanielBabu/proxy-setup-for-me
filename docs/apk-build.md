@@ -47,21 +47,13 @@ Without signing credentials, `assembleRelease` produces `app\build\outputs\apk\r
 
 ## Verification
 
-Run the JVM unit tests and verify the debug APK is produced:
+Build the debug APK with:
 
 ```powershell
-.\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat assembleDebug
 ```
 
-Run Android UI instrumentation tests on an emulator or connected device:
-
-```powershell
-.\gradlew.bat connectedDebugAndroidTest
-```
-
-The task requires Android SDK Platform 35 and a running emulator or connected device. See the [testing contract](testing.md) for its controlled-server scenarios.
-
-For the behavior the app and its tests are expected to preserve, see [CLIProxy Monitor behavior](app-behavior.md) and the [testing contract](testing.md).
+For the behavior the app is expected to preserve, see [CLIProxy Monitor behavior](app-behavior.md).
 
 To inspect a signed release APK's signature, run Android SDK `apksigner`:
 

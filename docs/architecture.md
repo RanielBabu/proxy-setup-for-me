@@ -45,4 +45,4 @@ On a successful credentials stage, the controller stores a `DashboardCacheSnapsh
 - `ui`: Compose rendering and navigation. Screens do not construct HTTP clients or access preferences directly.
 - `shell`: top-level Dashboard/Connection navigation and dependency handoff to screens.
 
-The detailed user-visible guarantees and fixture formats are maintained in [Application behavior](app-behavior.md) and the [Testing contract](testing.md).
+The detailed user-visible guarantees are maintained in [Application behavior](app-behavior.md).

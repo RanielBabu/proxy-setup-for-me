@@ -54,5 +54,4 @@ Failures should keep their meaning clear to the user:
 ## Related documentation
 
 - [CLIProxyAPI API research](research/cliproxyapi-api.md) explains the upstream API limits and provider-specific quota behavior.
-- [Testing contract](testing.md) provides black-box scenarios, controlled-server examples, and the UI labels tests should use.
-- [Build and install](apk-build.md) explains local setup, APK generation, and the unit-test command.
+- [Build and install](apk-build.md) explains local setup and APK generation.

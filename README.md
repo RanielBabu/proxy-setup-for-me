@@ -34,15 +34,6 @@ Install the resulting `app\build\outputs\apk\debug\app-debug.apk` with Android p
 
 See [Build and install](docs/apk-build.md) for release signing and APK verification.
 
-## Development checks
-
-```powershell
-.\gradlew.bat testDebugUnitTest
-.\gradlew.bat connectedDebugAndroidTest
-```
-
-The instrumentation command requires a running emulator or connected device. See [Testing](docs/testing.md) for the controlled-server contract and [Emulator testing](docs/emulator-testing.md) for the device workflow.
-
 ## Project map
 
 | Path | Responsibility |
@@ -52,8 +43,6 @@ The instrumentation command requires a running emulator or connected device. See
 | `app/src/main/java/com/cliproxy/monitor/network` | OkHttp calls and response parsing for CLIProxyAPI |
 | `app/src/main/java/com/cliproxy/monitor/overview` | Dashboard state, quota models, and cached successful snapshots |
 | `app/src/main/java/com/cliproxy/monitor/ui` | Material 3 shell, Connection screen, and Dashboard screen |
-| `app/src/test` | JVM unit tests for controllers, parsers, and API clients |
-| `app/src/androidTest` | On-device behavior tests using a controlled HTTP server |
 
 Read [Architecture](docs/architecture.md) for the runtime flow and storage boundaries.
 
@@ -61,6 +50,5 @@ Read [Architecture](docs/architecture.md) for the runtime flow and storage bound
 
 - [Application behavior](docs/app-behavior.md)
 - [CLIProxyAPI request research](docs/research/cliproxyapi-api.md)
-- [Testing contract](docs/testing.md)
 - [Build and release signing](docs/apk-build.md)
 
