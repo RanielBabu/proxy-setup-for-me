@@ -274,7 +274,7 @@ private fun List<CredentialCardUiModel>.lowestCodexLimit(): LowestLimit? =
                 resetDescription = window.resetsAtEpochSeconds?.let(::formatResetTimestamp),
             )
         }
-    }.minByOrNull { it.remainingPercent }
+    }.selectLowestPositive()
 
 private fun List<CredentialCardUiModel>.lowestAntigravityLimit(): LowestLimit? =
     flatMap { credential ->
@@ -287,7 +287,12 @@ private fun List<CredentialCardUiModel>.lowestAntigravityLimit(): LowestLimit? =
                 )
             }
         }
-    }.minByOrNull { it.remainingPercent }
+    }.selectLowestPositive()
+
+private fun List<LowestLimit>.selectLowestPositive(): LowestLimit? {
+    val positive = filter { it.remainingPercent > 0 }
+    return (positive.ifEmpty { this }).minByOrNull { it.remainingPercent }
+}
 
 @Composable
 private fun UnconfiguredCard(
