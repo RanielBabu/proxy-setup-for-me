@@ -122,7 +122,9 @@ class DashboardController(
                 serverBaseUrl = config.baseUrl(),
                 isRefreshing = true,
                 errorBanner = null,
-                isStale = false,
+                // Keep the cached snapshot marked stale while a new request is in flight.
+                // It only becomes live after the request succeeds.
+                isStale = it.lastSuccessfulRefreshEpochMs != null,
             )
         }
 

@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -32,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -112,6 +115,12 @@ fun DashboardScreenContent(
         state.errorBanner?.let { banner ->
             DashboardErrorCard(banner = banner)
         }
+
+        Text(
+            text = when { state.isRefreshing || state.status == DashboardStatus.REFRESHING -> "● Refreshing data…"; state.isStale -> "● Stale data · ${formatUpdatedAgo(state.lastSuccessfulRefreshEpochMs)}"; state.status == DashboardStatus.READY && state.isReachable == true && state.isAuthenticated == true -> "● Live data · ${formatUpdatedAgo(state.lastSuccessfulRefreshEpochMs)}"; else -> "● Connection unavailable" },
+            style = MaterialTheme.typography.labelMedium,
+            color = if (state.isStale || state.status == DashboardStatus.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+        )
 
         LowestLimitsSection(
             credentials = state.credentials,
@@ -428,42 +437,60 @@ private fun CredentialOverviewCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    AvailabilityBadge(
-                        availability = credential.isDisabled?.let {
-                            if (it) CredentialAvailability.DISABLED else CredentialAvailability.AVAILABLE
-                        } ?: credential.availability,
-                        label = credential.isDisabled?.let { if (it) "Disabled" else "Enabled" }
-                            ?: credential.availability.statusBadgeLabel(),
-                        enabled = credential.credentialName != null && credential.isDisabled != null && !isUpdating && canToggle,
-                        isUpdating = isUpdating,
-                        onClick = onToggle,
-                    )
+                    if (credential.isDisabled != null) {
+                        Switch(
+                            checked = !credential.isDisabled,
+                            onCheckedChange = { onToggle() },
+                            enabled = credential.credentialName != null && !isUpdating && canToggle,
+                            modifier = Modifier.semantics { contentDescription = if (credential.isDisabled) "Enable credential" else "Disable credential" },
+                        )
+                    } else {
+                        AvailabilityBadge(
+                            availability = credential.availability,
+                            label = credential.availability.statusBadgeLabel(),
+                            enabled = false,
+                            isUpdating = isUpdating,
+                            onClick = onToggle,
+                        )
+                    }
                 }
 
                 if (credential.provider == CredentialProvider.CODEX) {
-                    credential.planType?.let { planType ->
-                        Text(
-                            "${planType.replaceFirstChar(Char::uppercase)} plan",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (credential.isDisabled == true) {
+                        Text("Credential is disabled in CLIProxyAPI; enable it to query quota.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (credential.isDisabled != true) {
+                        credential.planType?.let { planType ->
+                            Text(
+                                "${planType.replaceFirstChar(Char::uppercase)} plan",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     val quota = credential.codexQuota
-                    if (quota == null || quota.windows.isEmpty()) {
+                    if (credential.isDisabled == true) {
+                        // Explanation above is sufficient while disabled.
+                    } else if (quota == null || quota.windows.isEmpty()) {
                         Text(if (isLoadingQuotas) "Quota loading…" else quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
                     } else {
                         quota.windows.forEach { window ->
-                            QuotaRemainingRow(window.label, window.remainingPercent)
+                            QuotaRemainingRow(window.label, window.remainingPercent, window.resetsAtEpochSeconds?.let(::formatResetTimestamp))
                         }
                     }
                 }
                 if (credential.provider == CredentialProvider.ANTIGRAVITY) {
+                    if (credential.isDisabled == true) {
+                        Text("Credential is disabled in CLIProxyAPI; enable it to query quota.", style = MaterialTheme.typography.bodySmall)
+                    }
                     val quota = credential.antigravityQuota
-                    if (quota == null || quota.groups.isEmpty()) {
+                    if (credential.isDisabled == true) {
+                        // Explanation above is sufficient while disabled.
+                    } else if (quota == null || quota.groups.isEmpty()) {
                         Text(if (isLoadingQuotas) "Quota loading…" else quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
                     } else {
                         quota.groups.forEach { group ->
-                            QuotaRemainingRow(group.label, group.remainingPercent)
+                            QuotaRemainingRow(group.label, group.remainingPercent, group.resetTime?.let(::formatProviderResetTime))
                         }
                     }
                 }
@@ -479,14 +506,20 @@ private fun CredentialOverviewCard(
 }
 
 @Composable
-private fun QuotaRemainingRow(label: String, remainingPercent: Int?) {
+private fun QuotaRemainingRow(label: String, remainingPercent: Int?, resetTime: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = if (resetTime != null) "$label · resets $resetTime" else label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             Text(remainingPercent?.let { "$it% left" } ?: "Unavailable", style = MaterialTheme.typography.labelMedium)
         }
         remainingPercent?.let { percent ->
@@ -636,4 +669,10 @@ private fun DashboardScreenContentPreview() {
             modifier = Modifier.padding(16.dp),
         )
     }
+}
+
+private fun formatUpdatedAgo(epochMs: Long?): String {
+    if (epochMs == null) return "no successful refresh yet"
+    val minutes = ((System.currentTimeMillis() - epochMs).coerceAtLeast(0L) / 60000L)
+    return when { minutes < 1 -> "updated just now"; minutes == 1L -> "updated 1 min ago"; minutes < 60 -> "updated ${minutes} min ago"; else -> "updated ${minutes / 60}h ago" }
 }

@@ -64,10 +64,17 @@ fun CLIProxyMonitorApp(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "CLIProxy Monitor",
-                        style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
-                    )
+                    androidx.compose.foundation.layout.Column {
+                        Text(
+                            text = "CLIProxy Monitor",
+                            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            text = "Server overview",
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
