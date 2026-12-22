@@ -463,8 +463,7 @@ private fun CredentialOverviewCard(
                 if (credential.provider == CredentialProvider.CODEX) {
                     if (credential.isDisabled == true) {
                         Text("Credential is disabled in CLIProxyAPI; enable it to query quota.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (credential.isDisabled != true) {
+                    } else {
                         credential.planType?.let { planType ->
                             Text(
                                 "${planType.replaceFirstChar(Char::uppercase)} plan",
@@ -473,43 +472,43 @@ private fun CredentialOverviewCard(
                             )
                         }
                     }
-                    val quota = credential.codexQuota
-                    if (credential.isDisabled == true) {
-                        // Explanation above is sufficient while disabled.
-                    } else if (quota == null || quota.windows.isEmpty()) {
-                        Text(if (isLoadingQuotas) "Quota loading…" else quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        quota.windows.forEach { window ->
-                            QuotaRemainingRow(window.label, window.remainingPercent, window.resetsAtEpochSeconds?.let(::formatResetTimestamp))
+                    if (credential.isDisabled != true) {
+                        val quota = credential.codexQuota
+                        if (quota == null || quota.windows.isEmpty()) {
+                            Text(if (isLoadingQuotas) "Quota loading…" else quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            quota.windows.forEach { window ->
+                                QuotaRemainingRow(window.label, window.remainingPercent, window.resetsAtEpochSeconds?.let(::formatResetTimestamp))
+                            }
+                            }
                         }
                     }
                 }
                 if (credential.provider == CredentialProvider.ANTIGRAVITY) {
                     if (credential.isDisabled == true) {
                         Text("Credential is disabled in CLIProxyAPI; enable it to query quota.", style = MaterialTheme.typography.bodySmall)
-                    }
-                    val quota = credential.antigravityQuota
-                    if (credential.isDisabled == true) {
-                        // Explanation above is sufficient while disabled.
-                    } else if (quota == null || quota.groups.isEmpty()) {
-                        Text(if (isLoadingQuotas) "Quota loading…" else quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
                     } else {
-                        quota.groups.forEach { group ->
-                            QuotaRemainingRow(group.label, group.remainingPercent, group.resetTime?.let(::formatProviderResetTime))
+                        if (credential.isDisabled != true) {
+                            val quota = credential.antigravityQuota
+                            if (quota == null || quota.groups.isEmpty()) {
+                                Text(if (isLoadingQuotas) "Quota loading…" else quota?.unavailableReason ?: "Quota unavailable", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                quota.groups.forEach { group ->
+                                    QuotaRemainingRow(group.label, group.remainingPercent, group.resetTime?.let(::formatProviderResetTime))
+                                }
+                            }
                         }
                     }
                 }
             }
             if (isUpdating) {
                 CircularProgressIndicator(
-                    modifier = Modifier.align(Alignment.Center).size(24.dp),
+                    modifier = Modifier.size(24.dp),
                     strokeWidth = 2.dp,
                 )
             }
         }
     }
-}
-
 @Composable
 private fun QuotaRemainingRow(label: String, remainingPercent: Int?, resetTime: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
