@@ -3,6 +3,7 @@ package com.cliproxy.monitor.overview
 import com.cliproxy.monitor.connection.ConnectionRepository
 import com.cliproxy.monitor.connection.ServerConnectionConfig
 import com.cliproxy.monitor.network.CliProxyOverviewClient
+import com.cliproxy.monitor.network.CollectorHistoryClient
 import com.cliproxy.monitor.network.CredentialStatusUpdateResult
 import com.cliproxy.monitor.network.OverviewFetchResult
 import kotlinx.coroutines.CoroutineScope
@@ -71,7 +72,24 @@ data class DashboardUiState(
     val otherCredentialCount: Int = 0,
     val errorBanner: DashboardErrorBanner? = null,
     val updatingCredentialNames: Set<String> = emptySet(),
+    val autoRefreshIntervalMs: Long = DashboardPreferences.REFRESH_OFF,
+    val quotaHistory: List<QuotaHistoryPoint> = emptyList(),
 )
+
+interface DashboardPreferences {
+    var autoRefreshIntervalMs: Long
+
+    companion object {
+        const val REFRESH_OFF = 0L
+    }
+}
+
+class SharedPreferencesDashboardPreferences(context: android.content.Context) : DashboardPreferences {
+    private val prefs = context.applicationContext.getSharedPreferences("dashboard_preferences", android.content.Context.MODE_PRIVATE)
+    override var autoRefreshIntervalMs: Long
+        get() = prefs.getLong("auto_refresh_interval_ms", DashboardPreferences.REFRESH_OFF)
+        set(value) { prefs.edit().putLong("auto_refresh_interval_ms", value).apply() }
+}
 
 /**
  * Pure-Kotlin state controller loading connection health and credential overview.
@@ -79,14 +97,22 @@ data class DashboardUiState(
 class DashboardController(
     private val repository: ConnectionRepository,
     private val overviewClient: CliProxyOverviewClient,
+    private val collectorClient: CollectorHistoryClient? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val cache: DashboardCache = EmptyDashboardCache,
+    private val preferences: DashboardPreferences? = null,
     private val scope: CoroutineScope,
 ) {
     private val _state = MutableStateFlow(loadInitialState())
 
     /** Observable UI state for Compose and unit tests. */
     val state: StateFlow<DashboardUiState> = _state.asStateFlow()
+
+    fun setAutoRefreshInterval(intervalMs: Long) {
+        val safeValue = intervalMs.coerceAtLeast(0L)
+        preferences?.autoRefreshIntervalMs = safeValue
+        _state.update { it.copy(autoRefreshIntervalMs = safeValue) }
+    }
 
     /** Refreshes on dashboard entry only when the current result is older than the freshness window. */
     fun refreshIfNeeded(maxAgeMs: Long = DASHBOARD_FRESHNESS_WINDOW_MS) {
@@ -110,7 +136,7 @@ class DashboardController(
             return
         }
 
-        if (_state.value.isRefreshing) return
+        if (_state.value.isRefreshing || _state.value.isLoadingQuotas) return
 
         val config = stored.config
         val managementKey = stored.managementKey.orEmpty()
@@ -138,10 +164,25 @@ class DashboardController(
                     snapshot = result.snapshot,
                 )
                 applyQuotaResult(config = config, result = quotaResult)
+                mergeCollectorHistory(config, managementKey)
             } else {
                 applyFetchResult(config = config, result = result)
             }
         }
+    }
+
+    private suspend fun mergeCollectorHistory(config: ServerConnectionConfig, managementKey: String) {
+        val remote = collectorClient?.fetchHistory(config, managementKey)?.takeIf { it.isNotEmpty() } ?: return
+        _state.update { current ->
+            current.copy(
+                quotaHistory = (current.quotaHistory + remote)
+                    .distinctBy { "${it.seriesKey}:${it.sampledAtEpochMs}" }
+                    .filter { it.sampledAtEpochMs >= clock() - QUOTA_HISTORY_RETENTION_MS }
+                    .sortedBy { it.sampledAtEpochMs }
+                    .takeLast(MAX_QUOTA_HISTORY_POINTS),
+            )
+        }
+        cache.save(_state.value.toCacheSnapshot(config.baseUrl()))
     }
 
     fun toggleCredential(credential: CredentialCardUiModel) {
@@ -173,27 +214,70 @@ class DashboardController(
         }
     }
 
+    /** Refreshes quota data for one credential while keeping the other cards untouched. */
+    fun refreshCredential(credential: CredentialCardUiModel) {
+        val name = credential.credentialName ?: return
+        val stored = repository.load()
+        if (!stored.isConfigured || _state.value.isRefreshing || _state.value.isLoadingQuotas || name in _state.value.updatingCredentialNames) return
+
+        _state.update { it.copy(updatingCredentialNames = it.updatingCredentialNames + name, errorBanner = null) }
+        scope.launch {
+            val snapshot = ServerHealthSnapshot(
+                reachable = _state.value.isReachable ?: true,
+                authenticated = _state.value.isAuthenticated ?: true,
+                credentials = listOf(credential.toCredentialOverview()),
+                otherCredentialCount = 0,
+                fetchedAtEpochMs = clock(),
+            )
+            when (val result = overviewClient.fetchQuotas(stored.config, stored.managementKey.orEmpty(), snapshot)) {
+                is OverviewFetchResult.Success -> {
+                    val updated = result.snapshot.credentials.firstOrNull()?.toCardUiModel()
+                    _state.update { current ->
+                        current.copy(
+                            credentials = if (updated == null) current.credentials else current.credentials.map { card ->
+                                if (card.credentialName == name) updated else card
+                            },
+                            updatingCredentialNames = current.updatingCredentialNames - name,
+                        )
+                    }
+                    cache.save(_state.value.toCacheSnapshot(stored.config.baseUrl()))
+                }
+                else -> _state.update { current -> current.copy(
+                    updatingCredentialNames = current.updatingCredentialNames - name,
+                    errorBanner = DashboardErrorBanner("Could not refresh credential", "Quota data could not be loaded. Try again.")
+                ) }
+            }
+        }
+    }
+
     private fun loadInitialState(): DashboardUiState {
         val stored = repository.load()
         val serverBaseUrl = stored.config.baseUrl()
-        val cached = cache.load()?.takeIf { it.serverBaseUrl == serverBaseUrl }
+        val rawCached = cache.load()?.takeIf { it.serverBaseUrl == serverBaseUrl }
+        val cached = rawCached?.withSeededQuotaHistory()
+        if (rawCached != null && cached != null && cached.quotaHistory != rawCached.quotaHistory) {
+            cache.save(cached)
+        }
         return if (!stored.isConfigured) {
             DashboardUiState(
                 status = DashboardStatus.UNCONFIGURED,
                 isConfigured = false,
                 serverBaseUrl = stored.config.takeIf { it.host.isNotBlank() }?.baseUrl(),
+                autoRefreshIntervalMs = preferences?.autoRefreshIntervalMs ?: DashboardPreferences.REFRESH_OFF,
             )
         } else {
             DashboardUiState(
                 status = DashboardStatus.IDLE,
                 isConfigured = true,
                 serverBaseUrl = serverBaseUrl,
+                autoRefreshIntervalMs = preferences?.autoRefreshIntervalMs ?: DashboardPreferences.REFRESH_OFF,
             ).let { initial -> cached?.let { snapshot -> initial.copy(
                 isReachable = snapshot.isReachable,
                 isAuthenticated = snapshot.isAuthenticated,
                 lastSuccessfulRefreshEpochMs = snapshot.lastSuccessfulRefreshEpochMs,
                 credentials = snapshot.credentials,
                 otherCredentialCount = snapshot.otherCredentialCount,
+                quotaHistory = snapshot.quotaHistory,
                 isStale = true,
             ) } ?: initial }
         }
@@ -279,6 +363,42 @@ class DashboardController(
     private fun applyQuotaResult(config: ServerConnectionConfig, result: OverviewFetchResult) {
         when (result) {
             is OverviewFetchResult.Success -> {
+                val sampleTime = clock()
+                val newPoints = result.snapshot.credentials.flatMap { credential ->
+                    val account = credential.accountIdentity ?: credential.name ?: credential.authIndex ?: "Unknown account"
+                    val identity = credential.name ?: credential.authIndex ?: account
+                    val codex = credential.codexQuota?.windows.orEmpty().mapNotNull { window ->
+                        window.remainingPercent.takeIf { it in 0..100 }?.let { remaining ->
+                            QuotaHistoryPoint(
+                                seriesKey = "${credential.rawProvider}:${identity}:${window.label}",
+                                providerLabel = when (credential.provider) {
+                                    CredentialProvider.CODEX -> "Codex"
+                                    CredentialProvider.ANTIGRAVITY -> "Antigravity"
+                                    is CredentialProvider.OTHER -> credential.rawProvider ?: "Other"
+                                },
+                                accountLabel = account,
+                                quotaLabel = window.label,
+                                remainingPercent = remaining,
+                                resetAtEpochMs = window.resetsAtEpochSeconds?.times(1000),
+                                sampledAtEpochMs = sampleTime,
+                            )
+                        }
+                    }
+                    val antigravity = credential.antigravityQuota?.groups.orEmpty().mapNotNull { group ->
+                        group.remainingPercent?.takeIf { it in 0..100 }?.let { remaining ->
+                            QuotaHistoryPoint(
+                                seriesKey = "${credential.rawProvider}:${identity}:${group.label}:${group.window}",
+                                providerLabel = "Antigravity",
+                                accountLabel = account,
+                                quotaLabel = group.label,
+                                remainingPercent = remaining,
+                                resetAtEpochMs = group.resetTime?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() },
+                                sampledAtEpochMs = sampleTime,
+                            )
+                        }
+                    }
+                    codex + antigravity
+                }
                 val quotaByName = result.snapshot.credentials.associateBy { it.name }
                 _state.update { current ->
                     current.copy(
@@ -291,6 +411,9 @@ class DashboardController(
                             )
                         },
                         errorBanner = null,
+                        quotaHistory = (current.quotaHistory + newPoints)
+                            .filter { it.sampledAtEpochMs >= sampleTime - QUOTA_HISTORY_RETENTION_MS }
+                            .takeLast(MAX_QUOTA_HISTORY_POINTS),
                     )
                 }
                 cache.save(_state.value.toCacheSnapshot(config.baseUrl()))
@@ -357,5 +480,22 @@ private fun CredentialOverview.toCardUiModel(): CredentialCardUiModel {
     )
 }
 
+private fun CredentialCardUiModel.toCredentialOverview() = CredentialOverview(
+    provider = provider,
+    name = credentialName,
+    authIndex = authIndex,
+    accountIdentity = accountIdentityLabel,
+    status = statusLabel,
+    availability = availability,
+    isDisabled = isDisabled,
+    projectId = projectId,
+    chatgptAccountId = chatgptAccountId,
+    planType = planType,
+    codexQuota = codexQuota,
+    antigravityQuota = antigravityQuota,
+)
+
 private const val UNAVAILABLE_LABEL = "Unavailable"
 private const val DASHBOARD_FRESHNESS_WINDOW_MS = 30_000L
+private const val QUOTA_HISTORY_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
+private const val MAX_QUOTA_HISTORY_POINTS = 20_000

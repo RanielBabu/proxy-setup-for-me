@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CLIProxy Monitor · Burn Rate</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--foreground); font: 14px/1.45 var(--font-sans); }
+    .screen { width: min(100%, 430px); margin: 0 auto; padding: 8px 0 82px; }
+    header { display: flex; align-items: center; gap: 12px; padding: 12px 16px 18px; }
+    .logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 13px; background: var(--primary); color: var(--primary-foreground); font-weight: 800; }
+    .head-copy { flex: 1; min-width: 0; }
+    .app-name { font-weight: 700; font-size: 15px; }
+    .server { color: var(--muted-foreground); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .live { color: var(--success); font-size: 11px; font-weight: 650; }
+    main { padding: 0 16px; }
+    h1 { margin: 0; font-size: 25px; line-height: 1.2; letter-spacing: -.5px; }
+    .intro { margin: 6px 0 16px; color: var(--muted-foreground); }
+    .range { display: flex; gap: 6px; padding: 4px; border-radius: 14px; background: var(--secondary); margin-bottom: 14px; }
+    .range button { flex: 1; border: 0; border-radius: 10px; color: var(--muted-foreground); background: transparent; font: inherit; font-size: 12px; padding: 8px 4px; }
+    .range button.active { background: var(--card); color: var(--foreground); box-shadow: 0 1px 5px #0003; }
+    .summary { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); padding: 14px; margin-bottom: 14px; }
+    .summary-title { font-size: 12px; color: var(--muted-foreground); }
+    .summary-value { font-size: 24px; font-weight: 750; margin-top: 1px; }
+    .summary-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; color: var(--muted-foreground); font-size: 11px; }
+    .risk { color: var(--destructive); font-weight: 650; }
+    .section-title { margin: 18px 2px 9px; font-size: 16px; font-weight: 700; }
+    .card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); padding: 14px; margin-bottom: 10px; }
+    .provider-row { display: flex; align-items: center; gap: 10px; }
+    .provider-mark { flex: 0 0 34px; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: var(--chart-1); background: color-mix(in srgb, var(--chart-1) 15%, transparent); font-size: 15px; font-weight: 750; }
+    .provider-copy { flex: 1; min-width: 0; }
+    .provider-name { font-weight: 700; }
+    .subaccounts { color: var(--muted-foreground); font-size: 11px; }
+    .quota-now { text-align: right; font-size: 17px; font-weight: 750; }
+    .quota-now small { display: block; color: var(--muted-foreground); font-size: 10px; font-weight: 500; }
+    .chart { display: block; width: 100%; height: 132px; margin: 8px 0 2px; overflow: visible; }
+    .gridline { stroke: var(--border); stroke-width: 1; }
+    .axis { fill: var(--muted-foreground); font-size: 9px; }
+    .series { fill: none; stroke: var(--chart-1); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
+    .area { fill: var(--chart-1); opacity: .12; }
+    .projection { fill: none; stroke: var(--chart-1); stroke-width: 2; stroke-dasharray: 4 4; opacity: .78; }
+    .nowline { stroke: var(--muted-foreground); stroke-width: 1; stroke-dasharray: 2 4; opacity: .65; }
+    .dot { fill: var(--chart-1); stroke: var(--card); stroke-width: 2; }
+    .resetline { stroke: var(--warning); stroke-width: 1; stroke-dasharray: 3 4; opacity: .8; }
+    .chart-caption { display: flex; justify-content: space-between; color: var(--muted-foreground); font-size: 10px; margin-top: -2px; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .stat { padding: 9px 10px; border-radius: 11px; background: var(--secondary); min-width: 0; }
+    .stat-label { color: var(--muted-foreground); font-size: 10px; }
+    .stat-value { font-weight: 700; font-size: 13px; margin-top: 2px; }
+    .stat-value.danger { color: var(--destructive); }
+    .legend { display: flex; gap: 14px; color: var(--muted-foreground); font-size: 10px; margin: 7px 0 0 2px; }
+    .legend i { display: inline-block; vertical-align: middle; width: 12px; height: 2px; background: var(--chart-1); margin-right: 4px; }
+    .legend i.dotted { background: repeating-linear-gradient(90deg, var(--chart-1) 0 3px, transparent 3px 5px); }
+    .note { display: flex; gap: 8px; margin: 12px 2px 0; color: var(--muted-foreground); font-size: 11px; }
+    .note b { color: var(--info); }
+    .nav { position: fixed; z-index: 3; bottom: 0; left: 50%; transform: translateX(-50%); width: min(100%, 430px); display: flex; justify-content: space-around; padding: 9px 10px max(10px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: color-mix(in srgb, var(--background) 92%, transparent); backdrop-filter: blur(12px); }
+    .nav-item { display: grid; justify-items: center; gap: 2px; min-width: 74px; color: var(--muted-foreground); font-size: 10px; }
+    .nav-item span:first-child { font-size: 17px; line-height: 1.1; }
+    .nav-item.selected { color: var(--primary); font-weight: 700; }
+    @media (min-width: 600px) { .screen { padding-top: 14px; } }
+  </style>
+</head>
+<body>
+  <div class="screen">
+    <header>
+      <div class="logo">C</div>
+      <div class="head-copy"><div class="app-name">CLIProxy Monitor</div><div class="server">Home server · 100.98.138.66:8317</div></div>
+      <div class="live">● LIVE</div>
+    </header>
+    <main>
+      <h1>Burn rate</h1>
+      <p class="intro">Quota usage and estimated reset outlook</p>
+      <div class="range" role="tablist" aria-label="Chart time range">
+        <button type="button">24 hours</button><button type="button" class="active">7 days</button><button type="button">30 days</button>
+      </div>
+      <section class="summary">
+        <div class="summary-title">Fastest projected depletion</div>
+        <div class="summary-value">Codex · 5-hour limit</div>
+        <div class="summary-foot"><span class="risk">Runs out ~3h before reset</span><span>Updated 2 min ago</span></div>
+      </section>
+
+      <div class="section-title">Provider pools</div>
+      <article class="card">
+        <div class="provider-row">
+          <div class="provider-mark">C</div>
+          <div class="provider-copy"><div class="provider-name">Codex</div><div class="subaccounts">3 accounts · 5-hour limit</div></div>
+          <div class="quota-now">24%<small>pooled remaining</small></div>
+        </div>
+        <svg class="chart" viewBox="0 0 350 132" role="img" aria-label="Codex quota decreased from 100 percent to 24 percent with projected depletion before reset">
+          <line class="gridline" x1="28" y1="15" x2="340" y2="15"/><line class="gridline" x1="28" y1="39" x2="340" y2="39"/><line class="gridline" x1="28" y1="63" x2="340" y2="63"/><line class="gridline" x1="28" y1="87" x2="340" y2="87"/><line class="gridline" x1="28" y1="111" x2="340" y2="111"/>
+          <text class="axis" x="1" y="18">100%</text><text class="axis" x="8" y="42">75%</text><text class="axis" x="8" y="66">50%</text><text class="axis" x="8" y="90">25%</text><text class="axis" x="14" y="114">0%</text>
+          <path class="area" d="M28 15 L71 15 L93 17 L113 19 L140 20 L166 49 L181 54 L204 53 L221 57 L242 62 L262 66 L283 74 L302 78 L316 88 L316 111 L28 111 Z"/>
+          <path class="series" d="M28 15 L71 15 L93 17 L113 19 L140 20 L166 49 L181 54 L204 53 L221 57 L242 62 L262 66 L283 74 L302 78 L316 88"/>
+          <line class="nowline" x1="316" y1="10" x2="316" y2="116"/><path class="projection" d="M316 88 L340 111"/><circle class="dot" cx="316" cy="88" r="4"/>
+          <line class="resetline" x1="340" y1="10" x2="340" y2="116"/>
+          <text class="axis" x="28" y="128">Sat</text><text class="axis" x="96" y="128">Sun</text><text class="axis" x="165" y="128">Mon</text><text class="axis" x="234" y="128">Tue</text><text class="axis" x="310" y="128">Now</text>
+        </svg>
+        <div class="chart-caption"><span>7-day history</span><span>Reset in 4h 5m</span></div>
+        <div class="legend"><span><i></i>Observed</span><span><i class="dotted"></i>Projection</span></div>
+        <div class="stats">
+          <div class="stat"><div class="stat-label">Recent burn</div><div class="stat-value">42.6% / day</div></div>
+          <div class="stat"><div class="stat-label">Estimated empty</div><div class="stat-value danger">In 1h 5m</div></div>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="provider-row">
+          <div class="provider-mark" style="--chart-1:var(--chart-2)">A</div>
+          <div class="provider-copy"><div class="provider-name">Antigravity</div><div class="subaccounts">1 account · Gemini Pro</div></div>
+          <div class="quota-now">100%<small>pooled remaining</small></div>
+        </div>
+        <svg class="chart" viewBox="0 0 350 132" role="img" aria-label="Antigravity quota has stayed at 100 percent with no observed burn">
+          <line class="gridline" x1="28" y1="15" x2="340" y2="15"/><line class="gridline" x1="28" y1="39" x2="340" y2="39"/><line class="gridline" x1="28" y1="63" x2="340" y2="63"/><line class="gridline" x1="28" y1="87" x2="340" y2="87"/><line class="gridline" x1="28" y1="111" x2="340" y2="111"/>
+          <text class="axis" x="1" y="18">100%</text><text class="axis" x="8" y="42">75%</text><text class="axis" x="8" y="66">50%</text><text class="axis" x="8" y="90">25%</text><text class="axis" x="14" y="114">0%</text>
+          <path class="series" style="--chart-1:var(--chart-2)" d="M28 15 L72 15 L116 15 L160 15 L204 15 L248 15 L292 15 L340 15"/><line class="nowline" x1="292" y1="10" x2="292" y2="116"/><path class="projection" style="--chart-1:var(--chart-2)" d="M292 15 L340 15"/><circle class="dot" style="--chart-1:var(--chart-2)" cx="292" cy="15" r="4"/>
+          <text class="axis" x="28" y="128">Sat</text><text class="axis" x="96" y="128">Sun</text><text class="axis" x="165" y="128">Mon</text><text class="axis" x="234" y="128">Tue</text><text class="axis" x="286" y="128">Now</text>
+        </svg>
+        <div class="chart-caption"><span>7-day history</span><span>Reset in 2h 40m</span></div>
+        <div class="stats">
+          <div class="stat"><div class="stat-label">Recent burn</div><div class="stat-value">0.0% / day</div></div>
+          <div class="stat"><div class="stat-label">Outlook</div><div class="stat-value">No burn detected</div></div>
+        </div>
+      </article>
+
+      <div class="note"><b>ⓘ</b><span>Estimates use quota snapshots collected by this app. Projections need at least two samples and may change as usage changes.</span></div>
+    </main>
+    <nav class="nav" aria-label="Main navigation">
+      <div class="nav-item"><span>⌂</span><span>Dashboard</span></div>
+      <div class="nav-item selected"><span>◷</span><span>Burn Rate</span></div>
+      <div class="nav-item"><span>⚙</span><span>Configuration</span></div>
+    </nav>
+  </div>
+  <script>
+    document.querySelectorAll('.range button').forEach(button => button.addEventListener('click', () => {
+      document.querySelectorAll('.range button').forEach(item => item.classList.remove('active'));
+      button.classList.add('active');
+    }));
+  </script>
+</body>
+</html>

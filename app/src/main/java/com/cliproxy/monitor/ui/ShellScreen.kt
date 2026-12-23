@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -69,11 +70,6 @@ fun CLIProxyMonitorApp(
                             text = "CLIProxy Monitor",
                             style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
                         )
-                        Text(
-                            text = "Server overview",
-                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -125,13 +121,13 @@ fun CLIProxyMonitorApp(
                 DashboardScreen(
                     controller = dashboardController,
                     onConfigureConnection = {
-                        shellController.selectDestination(AppDestination.Connection)
+                        shellController.selectDestination(AppDestination.Configuration)
                     },
                     modifier = contentModifier,
                 )
             }
-            AppDestination.Connection -> {
-                ConnectionScreen(
+            AppDestination.Configuration -> {
+                ConfigurationScreen(
                     controller = connectionController,
                     dashboardController = dashboardController,
                     onConnectionSucceeded = {
@@ -139,6 +135,9 @@ fun CLIProxyMonitorApp(
                     },
                     modifier = contentModifier,
                 )
+            }
+            AppDestination.BurnRate -> {
+                BurnRateScreen(controller = dashboardController, modifier = contentModifier)
             }
         }
     }
@@ -213,7 +212,8 @@ private fun rememberPreviewDashboardController(): DashboardController {
 
 private fun AppDestination.icon(): ImageVector = when (this) {
     AppDestination.Dashboard -> Icons.Filled.Home
-    AppDestination.Connection -> Icons.Filled.Settings
+    AppDestination.BurnRate -> Icons.AutoMirrored.Filled.ShowChart
+    AppDestination.Configuration -> Icons.Filled.Settings
 }
 
 @Preview(showBackground = true)

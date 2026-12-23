@@ -40,8 +40,16 @@ data class ServerConnectionConfig(
         return "${scheme.schemeName}://$formattedHost:$port"
     }
 
+    /** Default browser/API endpoint exposed by the optional server-side collector. */
+    fun collectorBaseUrl(): String {
+        val trimmedHost = host.trim().trimEnd('/')
+        val formattedHost = if (trimmedHost.contains(':') && !trimmedHost.startsWith("[")) "[$trimmedHost]" else trimmedHost
+        return "${scheme.schemeName}://$formattedHost:${COLLECTOR_PORT}"
+    }
+
     companion object {
         const val DEFAULT_PORT: Int = 8317
+        const val COLLECTOR_PORT: Int = 8787
         const val MIN_PORT: Int = 1
         const val MAX_PORT: Int = 65535
     }

@@ -12,6 +12,9 @@ keystore.properties
 captures/
 release-apks/
 
+# Server-side quota collector runtime data
+server/collector/data/
+
 # Local emulator recordings and test output
 emulator-recordings/
 test-logs/

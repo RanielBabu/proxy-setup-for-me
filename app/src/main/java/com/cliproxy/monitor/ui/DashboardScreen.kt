@@ -4,16 +4,17 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,11 +24,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
@@ -66,6 +71,7 @@ import com.cliproxy.monitor.ui.theme.CLIProxyMonitorTheme
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /**
  * Stateful entry point for the Dashboard overview screen.
@@ -80,11 +86,19 @@ fun DashboardScreen(
     LaunchedEffect(controller) {
         controller.refreshIfNeeded()
     }
+    LaunchedEffect(controller, state.autoRefreshIntervalMs) {
+        val interval = state.autoRefreshIntervalMs
+        if (interval > 0L) while (true) {
+            delay(interval)
+            controller.refresh()
+        }
+    }
 
     DashboardScreenContent(
         state = state,
         onRefresh = controller::refresh,
         onToggleCredential = controller::toggleCredential,
+        onRefreshCredential = controller::refreshCredential,
         onConfigureConnection = onConfigureConnection,
         modifier = modifier,
     )
@@ -99,6 +113,7 @@ fun DashboardScreenContent(
     onRefresh: () -> Unit,
     onConfigureConnection: () -> Unit,
     onToggleCredential: (CredentialCardUiModel) -> Unit = {},
+    onRefreshCredential: (CredentialCardUiModel) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var showDisabledCredentials by remember { mutableStateOf(false) }
@@ -127,9 +142,10 @@ fun DashboardScreenContent(
             color = if (state.isStale || state.status == DashboardStatus.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
         )
 
-        LowestLimitsSection(
+        QuotaOverviewSection(
             credentials = state.credentials,
         )
+
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -152,8 +168,11 @@ fun DashboardScreenContent(
         if (state.credentials.isEmpty()) {
             EmptyCredentialsCard(status = state.status)
         } else {
-            val activeCredentials = state.credentials.filter { it.availability != CredentialAvailability.DISABLED }
-            val disabledCredentials = state.credentials.filter { it.availability == CredentialAvailability.DISABLED }
+            val matchingCredentials = state.credentials
+            val activeCredentials = matchingCredentials
+                .filter { it.availability != CredentialAvailability.DISABLED }
+                .sortedBy { if (it.hasZeroQuotaRemaining()) 1 else 0 }
+            val disabledCredentials = matchingCredentials.filter { it.availability == CredentialAvailability.DISABLED }
             activeCredentials.forEachIndexed { index, credential ->
                 key(credential.stableUiKey(index)) {
                     CredentialOverviewCard(
@@ -162,6 +181,7 @@ fun DashboardScreenContent(
                         canToggle = !state.isRefreshing && !state.isLoadingQuotas,
                         isLoadingQuotas = state.isLoadingQuotas,
                         onToggle = { onToggleCredential(credential) },
+                        onRefresh = { onRefreshCredential(credential) },
                     )
                 }
             }
@@ -193,6 +213,7 @@ fun DashboardScreenContent(
                                 canToggle = !state.isRefreshing && !state.isLoadingQuotas,
                                 isLoadingQuotas = state.isLoadingQuotas,
                                 onToggle = { onToggleCredential(credential) },
+                                onRefresh = { onRefreshCredential(credential) },
                             )
                         }
                     }
@@ -202,138 +223,139 @@ fun DashboardScreenContent(
     }
 }
 
-private data class LowestLimit(
+@Composable
+internal fun DashboardControls(
+    refreshIntervalMs: Long,
+    onRefreshIntervalChange: (Long) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Refresh settings", style = MaterialTheme.typography.titleMedium)
+        Text("Automatic refresh while Dashboard or Burn Rate is open", style = MaterialTheme.typography.bodySmall)
+        FilterChoices(
+            "Interval",
+            listOf("Off", "30 sec", "1 min", "5 min"),
+            when (refreshIntervalMs) { 30_000L -> "30 sec"; 60_000L -> "1 min"; 300_000L -> "5 min"; else -> "Off" },
+        ) { choice -> onRefreshIntervalChange(when (choice) { "30 sec" -> 30_000L; "1 min" -> 60_000L; "5 min" -> 300_000L; else -> 0L }) }
+    }
+}
+
+@Composable
+private fun FilterChoices(label: String, choices: List<String>, selected: String, onSelected: (String) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            choices.forEach { choice ->
+                FilterChip(selected = selected == choice, onClick = { onSelected(choice) }, label = { Text(choice) })
+            }
+        }
+    }
+}
+
+private fun CredentialCardUiModel.hasZeroQuotaRemaining(): Boolean {
+    val knownPercentages = when (provider) {
+        CredentialProvider.CODEX -> codexQuota?.windows.orEmpty().map { it.remainingPercent }.filter { it in 0..100 }
+        CredentialProvider.ANTIGRAVITY -> antigravityQuota?.groups.orEmpty().mapNotNull { it.remainingPercent }.filter { it in 0..100 }
+        is CredentialProvider.OTHER -> emptyList()
+    }
+    return knownPercentages.isNotEmpty() && knownPercentages.all { it == 0 }
+}
+
+private data class AverageUsage(
     val label: String,
-    val remainingPercent: Int,
-    val resetDescription: String?,
+    val usagePercent: Int,
+    val reportingAccounts: Int,
+    val totalAccounts: Int,
 )
 
 @Composable
-private fun LowestLimitsSection(
-    credentials: List<CredentialCardUiModel>,
-) {
-    val allCodexCredentials = credentials.filter { it.provider == CredentialProvider.CODEX }
-    val allAntigravityCredentials = credentials.filter { it.provider == CredentialProvider.ANTIGRAVITY }
-    val codexCredentials = allCodexCredentials.filter { it.availability != CredentialAvailability.DISABLED }
-    val antigravityCredentials = allAntigravityCredentials.filter { it.availability != CredentialAvailability.DISABLED }
+private fun QuotaOverviewSection(credentials: List<CredentialCardUiModel>) {
+    val allCodex = remember(credentials) { credentials.filter { it.provider == CredentialProvider.CODEX } }
+    val allGemini = remember(credentials) { credentials.filter { it.provider == CredentialProvider.ANTIGRAVITY } }
+    val codex = remember(allCodex) { allCodex.filter { it.availability != CredentialAvailability.DISABLED } }
+    val gemini = remember(allGemini) { allGemini.filter { it.availability != CredentialAvailability.DISABLED } }
+    val codexAverages = remember(codex) { codex.codexUsageAverages() }
+    val geminiAverages = remember(gemini) { gemini.geminiUsageAverages() }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Quota overview",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        Text("Quota overview", style = MaterialTheme.typography.titleLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            LowestLimitCard(
+            AverageUsageCard(
                 modifier = Modifier.weight(1f),
                 provider = "Codex",
-                limit = codexCredentials.lowestCodexLimit(),
+                averages = codexAverages,
                 unavailableMessage = when {
-                    allCodexCredentials.isEmpty() -> "No Codex accounts found"
-                    codexCredentials.isEmpty() -> "All accounts are disabled"
-                    else -> codexCredentials.firstNotNullOfOrNull { it.codexQuota?.unavailableReason }
-                        ?: "Quota unavailable"
+                    allCodex.isEmpty() -> "No Codex accounts found"
+                    codex.isEmpty() -> "All accounts are disabled"
+                    else -> codex.firstNotNullOfOrNull { it.codexQuota?.unavailableReason } ?: "Quota unavailable"
                 },
             )
-            LowestLimitCard(
+            AverageUsageCard(
                 modifier = Modifier.weight(1f),
                 provider = "Gemini",
-                limit = antigravityCredentials.lowestAntigravityLimit(),
+                averages = geminiAverages,
                 unavailableMessage = when {
-                    allAntigravityCredentials.isEmpty() -> "No Gemini accounts found"
-                    antigravityCredentials.isEmpty() -> "All accounts are disabled"
-                    else -> antigravityCredentials.firstNotNullOfOrNull { it.antigravityQuota?.unavailableReason }
-                        ?: "Quota unavailable"
+                    allGemini.isEmpty() -> "No Gemini accounts found"
+                    gemini.isEmpty() -> "All accounts are disabled"
+                    else -> gemini.firstNotNullOfOrNull { it.antigravityQuota?.unavailableReason } ?: "Quota unavailable"
                 },
             )
         }
     }
 }
 
+private fun List<CredentialCardUiModel>.codexUsageAverages(): List<AverageUsage> =
+    flatMap { credential -> credential.codexQuota?.windows.orEmpty().mapNotNull { window ->
+        window.remainingPercent.takeIf { it in 0..100 }?.let { window.label to it }
+    } }
+        .groupBy({ it.first }, { it.second })
+        .map { (label, remaining) ->
+            AverageUsage(label, (100.0 - remaining.average()).roundToInt(), remaining.size, size)
+        }
+        .sortedBy { it.label }
+
+private fun List<CredentialCardUiModel>.geminiUsageAverages(): List<AverageUsage> =
+    flatMap { credential -> credential.antigravityQuota?.groups.orEmpty().mapNotNull { group ->
+        group.remainingPercent?.takeIf { it in 0..100 }?.let {
+            "${group.label}${group.window?.let { window -> " · $window" }.orEmpty()}" to it
+        }
+    } }
+        .groupBy({ it.first }, { it.second })
+        .map { (label, remaining) ->
+            AverageUsage(label, (100.0 - remaining.average()).roundToInt(), remaining.size, size)
+        }
+        .sortedBy { it.label }
+
 @Composable
-private fun LowestLimitCard(
-    modifier: Modifier = Modifier,
+private fun AverageUsageCard(
+    modifier: Modifier,
     provider: String,
-    limit: LowestLimit?,
+    averages: List<AverageUsage>,
     unavailableMessage: String,
 ) {
-    val isCritical = limit?.remainingPercent?.let { it <= 20 } == true
-    val containerColor = if (isCritical) {
-        MaterialTheme.colorScheme.errorContainer
-    } else {
-        MaterialTheme.colorScheme.primaryContainer
-    }
-    val contentColor = if (isCritical) {
-        MaterialTheme.colorScheme.onErrorContainer
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    }
-
+    val isCritical = averages.any { it.usagePercent >= 80 }
+    val containerColor = if (isCritical) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
+    val contentColor = if (isCritical) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
     Card(
         modifier = modifier.heightIn(min = 136.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor, contentColor = contentColor),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp),
-        ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(provider, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-            if (limit == null) {
+            if (averages.isEmpty()) {
                 Text("Unavailable", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    unavailableMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text(unavailableMessage, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
             } else {
-                Text(
-                    "${limit.remainingPercent}%",
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Text(
-                    limit.resetDescription?.let { "${limit.label} · resets $it" } ?: limit.label,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                QuotaProgressBar(limit.remainingPercent)
+                averages.forEach { average ->
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("${average.usagePercent}% used", style = MaterialTheme.typography.headlineSmall)
+                        Text(average.label, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text("${average.reportingAccounts} of ${average.totalAccounts} accounts", style = MaterialTheme.typography.labelSmall)
+                        QuotaProgressBar(average.usagePercent)
+                    }
+                }
             }
         }
     }
-}
-
-private fun List<CredentialCardUiModel>.lowestCodexLimit(): LowestLimit? =
-    flatMap { credential ->
-        credential.codexQuota?.windows.orEmpty().map { window ->
-            LowestLimit(
-                label = window.label,
-                remainingPercent = window.remainingPercent,
-                resetDescription = window.resetsAtEpochSeconds?.let(::formatResetTimestamp),
-            )
-        }
-    }.selectLowestPositive()
-
-private fun List<CredentialCardUiModel>.lowestAntigravityLimit(): LowestLimit? =
-    flatMap { credential ->
-        credential.antigravityQuota?.groups.orEmpty().mapNotNull { group ->
-            group.remainingPercent?.let { remainingPercent ->
-                LowestLimit(
-                    label = group.label,
-                    remainingPercent = remainingPercent,
-                    resetDescription = group.resetTime?.let(::formatProviderResetTime),
-                )
-            }
-        }
-    }.selectLowestPositive()
-
-private fun List<LowestLimit>.selectLowestPositive(): LowestLimit? {
-    val positive = filter { it.remainingPercent > 0 }
-    return (positive.ifEmpty { this }).minByOrNull { it.remainingPercent }
 }
 
 @Composable
@@ -347,13 +369,13 @@ private fun UnconfiguredCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = "Connection Not Configured",
+                text = "Configuration required",
                 style = MaterialTheme.typography.headlineSmall,
             )
             val detail = if (savedBaseUrl != null) {
                 "Management key required."
             } else {
-                "Set up your server connection to view credentials and quota."
+                "Configure your CLIProxyAPI server to view credentials and quota."
             }
             Text(
                 text = detail,
@@ -361,7 +383,7 @@ private fun UnconfiguredCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Button(onClick = onConfigureConnection) {
-                Text("Configure Connection")
+                Text("Open Configuration")
             }
         }
     }
@@ -422,6 +444,7 @@ private fun CredentialOverviewCard(
     canToggle: Boolean,
     isLoadingQuotas: Boolean,
     onToggle: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     val cardColor by animateColorAsState(
         targetValue = if (isUpdating) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
@@ -452,6 +475,7 @@ private fun CredentialOverviewCard(
                         isUpdating = isUpdating,
                         canToggle = canToggle,
                         onToggle = onToggle,
+                        onRefresh = onRefresh,
                     )
                 }
 
@@ -478,6 +502,7 @@ private fun CredentialCardHeader(
     isUpdating: Boolean,
     canToggle: Boolean,
     onToggle: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -513,6 +538,13 @@ private fun CredentialCardHeader(
             )
         }
         if (credential.isDisabled != null) {
+            IconButton(
+                onClick = onRefresh,
+                enabled = credential.credentialName != null && !isUpdating && canToggle,
+                modifier = Modifier.semantics { contentDescription = "Refresh ${credential.accountIdentityLabel} quota" },
+            ) {
+                Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
             Switch(
                 checked = !credential.isDisabled,
                 onCheckedChange = { onToggle() },
@@ -624,9 +656,10 @@ private fun QuotaProgressBar(percent: Int) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(4.dp)
+            .height(6.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(percent.coerceIn(0, 100) / 100f, 0f..1f) },
     ) {
         Box(
             modifier = Modifier

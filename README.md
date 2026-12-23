@@ -2,6 +2,8 @@
 
 CLIProxy Monitor is an Android companion app for a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) server. It checks server health, reads managed Codex and Antigravity credentials, displays their quota information, and lets the user enable or disable a credential.
 
+The repository also includes an optional server-side collector in [`server/collector`](/home/raniel/proxy-setup-for-me/server/collector/README.md). It records CLIProxyAPI usage events by `auth_index`, samples provider quota after an account reaches a request threshold, and serves a browser dashboard. This avoids requiring the Android app for history collection.
+
 The app is intended for personal monitoring over a trusted network such as Tailscale. It does not proxy chat requests or invoke model inference.
 
 ## Features
@@ -12,6 +14,10 @@ The app is intended for personal monitoring over a trusted network such as Tails
 - Refresh the dashboard and preserve the last successful snapshot when a later refresh fails.
 - Toggle a credential's disabled state through the Management API.
 - Keep the management key encrypted with an AES-256-GCM key held by Android Keystore.
+
+## Server-side collector
+
+The collector is separate from the Android application and uses Python 3.11+ with no third-party packages. It must be the only consumer of CLIProxyAPI's consuming usage queue. See [`server/collector/README.md`](/home/raniel/proxy-setup-for-me/server/collector/README.md) for environment variables, Docker deployment, and the dashboard URL.
 
 ## Requirements
 

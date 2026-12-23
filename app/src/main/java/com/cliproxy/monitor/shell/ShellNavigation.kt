@@ -10,11 +10,12 @@ import kotlinx.coroutines.flow.update
  */
 enum class AppDestination(val label: String) {
     Dashboard("Dashboard"),
-    Connection("Connection"),
+    BurnRate("Burn Rate"),
+    Configuration("Configuration"),
 }
 
 /**
- * Immutable UI state for the two-destination app navigation shell.
+ * Immutable UI state for the three-destination app navigation shell.
  */
 data class ShellState(
     val currentDestination: AppDestination = AppDestination.Dashboard,

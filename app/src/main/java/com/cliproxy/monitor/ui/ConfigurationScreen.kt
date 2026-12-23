@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
@@ -38,6 +39,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -57,7 +61,7 @@ import com.cliproxy.monitor.ui.theme.CLIProxyMonitorTheme
  * Stateful entry point for configuring and testing the CLIProxyAPI server connection.
  */
 @Composable
-fun ConnectionScreen(
+fun ConfigurationScreen(
     controller: ConnectionController,
     dashboardController: DashboardController,
     onConnectionSucceeded: () -> Unit = {},
@@ -72,7 +76,7 @@ fun ConnectionScreen(
         }
     }
 
-    ConnectionScreenContent(
+    ConfigurationScreenContent(
         state = state,
         onSchemeSelected = controller::onSchemeSelected,
         onHostChanged = controller::onHostChanged,
@@ -83,6 +87,7 @@ fun ConnectionScreen(
         onSaveAndTestConnection = controller::saveAndTestConnection,
         dashboardState = dashboardState,
         onRefreshDashboard = dashboardController::refresh,
+        onAutoRefreshIntervalChange = dashboardController::setAutoRefreshInterval,
         modifier = modifier,
     )
 }
@@ -91,7 +96,7 @@ fun ConnectionScreen(
  * Stateless Material 3 connection setup form and live test feedback view.
  */
 @Composable
-fun ConnectionScreenContent(
+fun ConfigurationScreenContent(
     state: ConnectionUiState,
     onSchemeSelected: (ConnectionScheme) -> Unit,
     onHostChanged: (String) -> Unit,
@@ -102,6 +107,7 @@ fun ConnectionScreenContent(
     onSaveAndTestConnection: () -> Unit,
     dashboardState: DashboardUiState? = null,
     onRefreshDashboard: () -> Unit = {},
+    onAutoRefreshIntervalChange: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -117,6 +123,17 @@ fun ConnectionScreenContent(
             onRefresh = onRefreshDashboard,
         )
 
+        dashboardState?.let { settings ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    DashboardControls(
+                        refreshIntervalMs = settings.autoRefreshIntervalMs,
+                        onRefreshIntervalChange = onAutoRefreshIntervalChange,
+                    )
+                }
+            }
+        }
+
         var settingsExpanded by remember { mutableStateOf(false) }
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(
@@ -126,18 +143,13 @@ fun ConnectionScreenContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { settingsExpanded = !settingsExpanded },
+                        .heightIn(min = 48.dp)
+                        .clickable(role = Role.Button) { settingsExpanded = !settingsExpanded }
+                        .semantics { stateDescription = if (settingsExpanded) "Expanded" else "Collapsed" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Server settings", style = MaterialTheme.typography.titleMedium)
-                        if (!settingsExpanded) {
-                            Text(
-                                "Edit endpoint or management key",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                     Icon(
                         imageVector = if (settingsExpanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
@@ -160,9 +172,7 @@ fun ConnectionScreenContent(
                         placeholder = { Text("100.98.138.66") },
                         singleLine = true,
                         isError = state.hostError != null,
-                        supportingText = {
-                            Text(text = state.hostError ?: "IP address or hostname")
-                        },
+                        supportingText = state.hostError?.let { error -> { Text(text = error) } },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Next,
@@ -271,7 +281,7 @@ private fun ConnectionServerHealthCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = "CLIProxyAPI Connection",
+                    text = "CLIProxyAPI server",
                     style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.weight(1f),
                 )
@@ -368,9 +378,9 @@ private fun SchemeSelectorRow(
 
 @Preview(showBackground = true)
 @Composable
-private fun ConnectionScreenContentPreview() {
+private fun ConfigurationScreenContentPreview() {
     CLIProxyMonitorTheme {
-        ConnectionScreenContent(
+        ConfigurationScreenContent(
             state = ConnectionUiState(
                 scheme = ConnectionScheme.HTTP,
                 hostInput = "100.98.138.66",
