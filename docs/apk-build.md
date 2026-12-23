@@ -1,20 +1,10 @@
 # Build and install CLIProxy Monitor
 
-## Prerequisites
+# Build, install, and sign CLIProxy Monitor
 
-- JDK 17 (`JAVA_HOME`, for example `C:\Program Files\Java\jdk-17`)
-- Android SDK with Android Platform 35 and Build Tools 35.0.0 (`ANDROID_HOME`, for example `%LOCALAPPDATA%\Android\Sdk`)
-- The included Gradle wrapper (Gradle 8.11.1)
+The [README quick start](../README.md#build-and-install) covers prerequisites and the debug build command. This guide covers installation details, release signing, and APK verification.
 
-In PowerShell, set the environment variables and build the debug APK:
-
-```powershell
-$env:JAVA_HOME = "C:\Program Files\Java\jdk-17"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-.\gradlew.bat assembleDebug
-```
-
-The installable debug APK is `app\build\outputs\apk\debug\app-debug.apk`. Android signs debug builds with the standard local debug key automatically. This key is suitable for personal sideloading and development; it is not a publishing credential.
+Android signs debug builds with the standard local debug key automatically. This key is suitable for personal sideloading and development; it is not a publishing credential.
 
 To install over USB with Android platform tools enabled and USB debugging authorized:
 
@@ -22,7 +12,7 @@ To install over USB with Android platform tools enabled and USB debugging author
 & "$env:ANDROID_HOME\platform-tools\adb.exe" install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Alternatively, copy the APK to the phone and open it to install. Android may ask you to allow installs from that file manager. Connect the phone to the same Tailscale tailnet as CLIProxyAPI, open CLIProxy Monitor, and enter the server's Tailscale IP or MagicDNS name, port (normally `8317`), scheme, and management key. Use **Save & Test Connection**. The key is encrypted on the device. HTTP is suitable only when the server is reachable exclusively through the trusted tailnet; use HTTPS when traffic can leave it.
+Alternatively, copy the APK to the phone and open it to install. Android may ask you to allow installs from that file manager. For server setup, see [Connecting to a server](app-behavior.md#connecting-to-a-server). HTTP is suitable only when the server is reachable exclusively through the trusted tailnet; use HTTPS when traffic can leave it.
 
 ## Release signing
 
@@ -47,13 +37,7 @@ Without signing credentials, `assembleRelease` produces `app\build\outputs\apk\r
 
 ## Verification
 
-Build the debug APK with:
-
-```powershell
-.\gradlew.bat assembleDebug
-```
-
-For the behavior the app is expected to preserve, see [CLIProxy Monitor behavior](app-behavior.md).
+Build the APK using the [README quick start](../README.md#build-and-install). For the behavior the app is expected to preserve, see [CLIProxy Monitor behavior](app-behavior.md).
 
 To inspect a signed release APK's signature, run Android SDK `apksigner`:
 

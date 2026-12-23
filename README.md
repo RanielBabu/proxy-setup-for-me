@@ -22,7 +22,7 @@ The app is intended for personal monitoring over a trusted network such as Tails
 
 ## Build and install
 
-The repository includes the Gradle wrapper. From PowerShell:
+The repository includes the Gradle wrapper. With JDK 17 and Android SDK Platform 35 installed, build the debug APK from PowerShell:
 
 ```powershell
 $env:JAVA_HOME = "C:\Program Files\Java\jdk-17"
@@ -30,9 +30,7 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 .\gradlew.bat assembleDebug
 ```
 
-Install the resulting `app\build\outputs\apk\debug\app-debug.apk` with Android platform tools, or copy it to a device and open it. Open the app, enter the server address, port (default `8317`), scheme, and management key, then select **Save & Test Connection**.
-
-See [Build and install](docs/apk-build.md) for release signing and APK verification.
+Install `app\build\outputs\apk\debug\app-debug.apk` with Android platform tools or copy it to a device and open it. For device setup, release signing, and APK verification, see [Build and install](docs/apk-build.md).
 
 ## Project map
 
@@ -42,7 +40,7 @@ See [Build and install](docs/apk-build.md) for release signing and APK verificat
 | `app/src/main/java/com/cliproxy/monitor/connection` | Connection validation, persistence, and connection-test state |
 | `app/src/main/java/com/cliproxy/monitor/network` | OkHttp calls and response parsing for CLIProxyAPI |
 | `app/src/main/java/com/cliproxy/monitor/overview` | Dashboard state, quota models, and cached successful snapshots |
-| `app/src/main/java/com/cliproxy/monitor/ui` | Material 3 shell, Connection screen, and Dashboard screen |
+| `app/src/main/java/com/cliproxy/monitor/ui` | Material 3 shell, Configuration screen, and Dashboard and Burn Rate screens |
 
 Read [Architecture](docs/architecture.md) for the runtime flow and storage boundaries.
 

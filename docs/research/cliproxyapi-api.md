@@ -1,7 +1,7 @@
 # CLIProxyAPI API Research
 
 **Checked:** 2026-12-18  
-**Purpose:** Reference for the Android CLIProxyAPI companion app. Recheck the deployed server's version and configuration before implementation; this workspace cannot inspect the private server at `100.98.138.66`.
+**Purpose:** Reference for the upstream CLIProxyAPI contract used by the Android companion app. Recheck the deployed server's version and configuration when maintaining the integration; this workspace cannot inspect the private server at `100.98.138.66`.
 
 ## Summary
 
@@ -10,7 +10,7 @@ CLIProxyAPI has two distinct credentials and API surfaces:
 - A **client API key** calls models through the proxy. It can check liveness and list models, but it does not expose per-account upstream quota or historical usage.
 - A **management key** calls the Management API. It exposes credential records and usage-related data, but the documented API does not provide a generic endpoint for remaining upstream quota or reset times. The key also authorizes write operations; no read-only role is documented.
 
-The selected product goal is provider/account quota inspection plus current usage. Quota inspection needs provider-specific research. The built-in usage queue is short-lived, in-memory, and consuming when read, so it is not treated as durable history.
+The app inspects provider/account quotas and records local quota samples for trend views. CLIProxyAPI's built-in usage queue is separate, short-lived, in-memory, and consuming when read. The app does not use it as quota history or durable usage history.
 
 ## API surfaces and credentials
 
@@ -68,9 +68,9 @@ Sources: [Management API v8](https://help.router-for.me/management/apiv8), [conf
 
 The official maintainer response says CLIProxyAPI has no first-party, general account-pool quota/limit endpoint. The API can list credential/runtime status and make a provider-specific upstream request using a selected credential, but that is not a standard quota query. Quota-related configuration endpoints control behavior after quota errors; they do not inspect remaining limits.
 
-The management endpoint `POST /v8/management/requests/api-call` can make an authenticated request to an arbitrary URL using stored credentials, including `$TOKEN$` substitution. This could support provider-specific quota probes when an upstream provider has a suitable documented endpoint. Each probe must be researched for its provider, response format, account selection, and whether it is safe/read-only. Do not treat it as a generic quota API.
+The management endpoint `POST /v8/management/requests/api-call` makes an authenticated request to a selected upstream URL using stored credentials, including `$TOKEN$` substitution. The Android app uses this route for provider-specific Codex and Antigravity quota probes. Each probe has its own provider, response format, and account-selection rules; this route is not a generic quota API.
 
-Implication: quota remaining and reset time must be supported provider by provider. Until a provider-specific probe is implemented and verified, the app should show the value as unavailable rather than infer it from proxy cooldown state.
+Quota remaining and reset time are supported provider by provider. The app implements provider-specific probes for Codex and Antigravity and shows unsupported or unavailable values as unavailable rather than inferring them from proxy cooldown state.
 
 Source: [maintainer response on account-pool quota inspection](https://github.com/router-for-me/CLIProxyAPI/issues/3472), [Management API v8 request API](https://help.router-for.me/management/apiv8).
 
@@ -102,9 +102,9 @@ Sources: [CLIProxyAPI Management Center quota providers](https://github.com/rout
 
 The current usage queue is in-memory and defaults to **60 seconds** of retention, configurable up to **3600 seconds**. Usage aggregation is disabled by default and requires `observability.usage.usage-statistics-enabled: true`.
 
-`GET /v8/management/observability/usage/queue?count=N` removes the returned records from the queue. If the phone polls it, another consumer will not receive those events. The Android app should treat queue results as current or recent usage only; it should not promise durable history or seven-day totals. If the queue is empty or usage aggregation is disabled, show usage as unavailable rather than zero.
+`GET /v8/management/observability/usage/queue?count=N` removes the returned records from the queue. A consumer that polls it prevents another consumer from receiving those events. An empty queue or disabled aggregation does not establish zero usage.
 
-V1 deliberately omits per-request token totals and does not call this endpoint, preserving its events for any other usage consumer.
+The Android app does not call this endpoint, preserving its events for any other usage consumer. Its Burn Rate screen charts locally sampled provider quota values, not usage-queue records or per-request token totals.
 
 Sources: [Management API v8 usage section](https://help.router-for.me/management/apiv8), [usage configuration options](https://help.router-for.me/configuration/options).
 
@@ -117,13 +117,6 @@ Sources: [Management API v8 usage section](https://help.router-for.me/management
 
 Sources: [configuration options](https://help.router-for.me/configuration/options), [Tailscale encryption policy](https://tailscale.com/security-policies/encryption-cryptography).
 
-## Decisions needed before implementation
-
-The user confirmed that their Gemini account is an Antigravity credential. Remaining checks before implementation:
-
-1. Confirm the deployed CLIProxyAPI version and API contract.
-2. Check whether usage aggregation is enabled and whether another consumer already drains the queue. Avoid presenting an empty queue as zero usage.
-
 ## Source research
 
-The API was researched in five parallel workstreams: client API, Management API/usage, network/configuration, Codex quota, and Gemini/Antigravity quota. Findings were merged here against official CLIProxyAPI docs, official repository source/configuration, the maintainer response on quota inspection, provider adapter source, and Tailscale's encryption documentation. Verify moving API contracts again against the deployed version during implementation.
+Findings were checked against official CLIProxyAPI docs, official repository source/configuration, the maintainer response on quota inspection, provider adapter source, and Tailscale's encryption documentation. Verify moving API contracts against the deployed version when maintaining the integration.

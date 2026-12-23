@@ -30,12 +30,12 @@ The connection probe first requests `GET /healthz`, then requests `GET /v8/manag
 
 The refresh has two stages:
 
-1. Server health and the management credential list are fetched together as the credentials stage. The dashboard renders the credential cards as soon as this stage succeeds.
+1. The health check runs first, followed by the management credential list. The dashboard renders the credential cards as soon as both requests succeed.
 2. Codex and Antigravity quota data are fetched as a background enrichment stage. Eligible credential lookups run concurrently, and quota calls use a shorter five-second timeout. Cards show quota loading while this stage is active.
 
 Provider quota requests are wrapped through CLIProxyAPI's `POST /v8/management/requests/api-call` route. Disabled credentials are displayed but do not receive quota probes. Credential status changes use `PATCH /v8/management/credentials/status`, followed by a refresh after success.
 
-On a successful credentials stage, the controller stores a `DashboardCacheSnapshot` in private `SharedPreferences` named `dashboard_cache`. If a later refresh fails, the previous snapshot remains visible and the failure is reported without replacing the successful-refresh timestamp. A snapshot is associated with its server base URL so data from a different server is not shown as current.
+After the credentials stage succeeds, the controller stores a `DashboardCacheSnapshot` in private `SharedPreferences` named `dashboard_cache` and updates the successful credential-fetch timestamp. Quota enrichment completes separately. If the credentials stage fails, the previous snapshot and timestamp remain visible. If quota enrichment fails, the new credential snapshot remains visible and quota values are unavailable. A snapshot is associated with its server base URL so data from a different server is not shown as current. See [Application behavior](app-behavior.md#dashboard-and-refresh) for the user-visible behavior.
 
 ## Module boundaries
 
@@ -43,6 +43,6 @@ On a successful credentials stage, the controller stores a `DashboardCacheSnapsh
 - `network`: HTTP transport, CLIProxyAPI request construction, status classification, and provider response parsing.
 - `overview`: provider-neutral credential and quota models, refresh orchestration, and cache serialization.
 - `ui`: Compose rendering and navigation. Screens do not construct HTTP clients or access preferences directly.
-- `shell`: top-level Dashboard/Connection navigation and dependency handoff to screens.
+- `shell`: top-level Dashboard/Configuration navigation and dependency handoff to screens.
 
 The detailed user-visible guarantees are maintained in [Application behavior](app-behavior.md).
