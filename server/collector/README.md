@@ -16,6 +16,8 @@ Open `http://127.0.0.1:8787/?token=your-dashboard-token` when `DASHBOARD_TOKEN` 
 
 `REQUEST_THRESHOLD` defaults to 10. `MIN_SAMPLE_SECONDS` defaults to 60 and prevents a burst of requests from causing repeated provider calls. `POLL_INTERVAL_SECONDS` defaults to 15. Data is stored at `data/collector.sqlite3` or the path in `COLLECTOR_DB`.
 
+When a successful quota response includes a reset timestamp, the collector persists a follow-up check for that account and quota label. It queries the account again 60 seconds after the reported reset (`RESET_CHECK_DELAY_SECONDS` changes this delay). If the provider request fails or returns no quota fields, it retries once per minute until it succeeds. The reset timestamp and planned check time appear in the browser dashboard. Reset checks are independent of request counts, so they still run when the account receives no further proxy traffic.
+
 ## Docker
 
 Copy `docker-compose.example.yml` to a compose file, set both secrets in an `.env` file, and attach the collector to the same Docker network as CLIProxyAPI. Keep the published dashboard port on localhost unless you have a private-network firewall or reverse proxy in front of it.

@@ -42,6 +42,23 @@ def number(value: Any) -> float | None:
         return None
 
 
+def reset_datetime(value: Any) -> dt.datetime | None:
+    """Parse provider ISO timestamps and Unix timestamps into UTC."""
+    if value is None or value == "":
+        return None
+    try:
+        if isinstance(value, (int, float)) or (isinstance(value, str) and re.fullmatch(r"\d+(?:\.\d+)?", value.strip())):
+            epoch = float(value)
+            # Provider APIs may return seconds or milliseconds.
+            if epoch > 10_000_000_000:
+                epoch /= 1000
+            return dt.datetime.fromtimestamp(epoch, dt.timezone.utc)
+        parsed = dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed.replace(tzinfo=dt.timezone.utc) if parsed.tzinfo is None else parsed.astimezone(dt.timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
 class Store:
     def __init__(self, path: str | Path):
         self.path = str(path)
@@ -69,6 +86,11 @@ class Store:
               id INTEGER PRIMARY KEY AUTOINCREMENT, sampled_at TEXT NOT NULL,
               auth_index TEXT NOT NULL, provider TEXT NOT NULL, label TEXT NOT NULL,
               remaining_percent REAL, reset_at TEXT, status TEXT NOT NULL, detail TEXT
+            );
+            CREATE TABLE IF NOT EXISTS reset_checks (
+              auth_index TEXT NOT NULL, label TEXT NOT NULL, reset_at TEXT NOT NULL,
+              due_at TEXT NOT NULL, next_attempt_at TEXT, attempts INTEGER NOT NULL DEFAULT 0, completed_at TEXT,
+              PRIMARY KEY(auth_index,label,reset_at)
             );
             CREATE INDEX IF NOT EXISTS quota_samples_time ON quota_samples(sampled_at);
             """
@@ -134,8 +156,33 @@ class Store:
     def add_samples(self, auth: str, provider_name: str, samples: list[dict[str, Any]], status: str = "ok", detail: str = "") -> None:
         with self.lock:
             for sample in samples or [{"label": "quota", "remaining_percent": None, "reset_at": None}]:
+                reset_at = sample.get("reset_at")
+                reset = reset_datetime(reset_at)
+                if reset:
+                    reset_at = reset.isoformat(timespec="seconds")
                 self.db.execute("INSERT INTO quota_samples(sampled_at,auth_index,provider,label,remaining_percent,reset_at,status,detail) VALUES(?,?,?,?,?,?,?,?)",
-                                (now_iso(), auth, provider_name, str(sample.get("label", "quota")), sample.get("remaining_percent"), sample.get("reset_at"), status, detail))
+                                (now_iso(), auth, provider_name, str(sample.get("label", "quota")), sample.get("remaining_percent"), reset_at, status, detail))
+                if status == "ok" and reset and reset > dt.datetime.now(dt.timezone.utc):
+                    self.db.execute("INSERT OR IGNORE INTO reset_checks(auth_index,label,reset_at,due_at) VALUES(?,?,?,?)",
+                                    (auth, str(sample.get("label", "quota")), reset_at,
+                                     (reset + dt.timedelta(seconds=int(os.environ.get("RESET_CHECK_DELAY_SECONDS", "60")))).isoformat(timespec="seconds")))
+            self.db.commit()
+
+    def due_reset_auths(self) -> list[str]:
+        with self.lock:
+            now = now_iso()
+            rows = self.db.execute("SELECT DISTINCT auth_index FROM reset_checks WHERE completed_at IS NULL AND due_at<=? AND (next_attempt_at IS NULL OR next_attempt_at<=?)", (now, now)).fetchall()
+            return [row["auth_index"] for row in rows]
+
+    def complete_due_resets(self, auth: str) -> None:
+        with self.lock:
+            self.db.execute("UPDATE reset_checks SET completed_at=? WHERE auth_index=? AND completed_at IS NULL AND due_at<=?", (now_iso(), auth, now_iso()))
+            self.db.commit()
+
+    def defer_due_reset(self, auth: str) -> None:
+        with self.lock:
+            retry_at = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=60)).isoformat(timespec="seconds")
+            self.db.execute("UPDATE reset_checks SET attempts=attempts+1,next_attempt_at=? WHERE auth_index=? AND completed_at IS NULL AND due_at<=?", (retry_at, auth, now_iso()))
             self.db.commit()
 
     def summary(self, days: int = 30) -> dict[str, Any]:
@@ -271,7 +318,33 @@ class Collector:
                 self.store.add_samples(auth, p, [], "error", type(exc).__name__)
             self.store.mark_sampled(auth)
             sampled += 1
-        return {"events": len(events), "accounts_sampled": sampled}
+        reset_sampled = 0
+        for auth in self.store.due_reset_auths():
+            row = credentials.get(auth)
+            if not row or row["disabled"] or row["unavailable"]:
+                # Leave checks pending while an account is unavailable so a later poll retries.
+                continue
+            try:
+                samples, detail = self.fetch_quota(row, auth)
+                self.store.add_samples(auth, row["provider"], samples, "ok" if samples else "unavailable", detail)
+                if samples:
+                    self.store.complete_due_resets(auth)
+                    reset_sampled += 1
+            except (HTTPError, URLError, TimeoutError, ValueError) as exc:
+                self.store.add_samples(auth, row["provider"], [], "error", type(exc).__name__)
+                self.store.defer_due_reset(auth)
+            else:
+                if not samples:
+                    self.store.defer_due_reset(auth)
+        return {"events": len(events), "accounts_sampled": sampled, "reset_accounts_sampled": reset_sampled}
+
+    def fetch_quota(self, row: sqlite3.Row, auth: str) -> tuple[list[dict[str, Any]], str]:
+        p = row["provider"]
+        if p == "codex":
+            return codex_samples(self.client, auth, row["account_id"])
+        if p == "antigravity":
+            return antigravity_samples(self.client, auth, row["project_id"])
+        return [], "provider quota adapter unavailable"
 
     def run(self) -> None:
         while True:
