@@ -34,7 +34,7 @@ data class DashboardErrorBanner(
 )
 
 /**
- * Display-ready model for a Codex or Antigravity credential card.
+ * Display-ready model for a credential card.
  */
 @Serializable
 data class CredentialCardUiModel(
@@ -74,7 +74,7 @@ data class DashboardUiState(
 )
 
 /**
- * Pure-Kotlin state controller loading connection health and Codex/Antigravity credential overview.
+ * Pure-Kotlin state controller loading connection health and credential overview.
  */
 class DashboardController(
     private val repository: ConnectionRepository,
@@ -253,7 +253,6 @@ class DashboardController(
 
     private fun applyCredentials(config: ServerConnectionConfig, snapshot: ServerHealthSnapshot) {
         val cards = snapshot.credentials
-            .filter { it.provider == CredentialProvider.CODEX || it.provider == CredentialProvider.ANTIGRAVITY }
             .map { it.toCardUiModel() }
             .sortedWith(compareBy<CredentialCardUiModel> { it.providerLabel }.thenBy { it.isDisabled == true })
 
