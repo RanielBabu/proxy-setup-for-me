@@ -2,7 +2,7 @@
 
 CLIProxy Monitor is an Android companion app for a [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) server. It checks server health, reads managed Codex and Antigravity credentials, displays their quota information, and lets the user enable or disable a credential.
 
-The repository also includes an optional server-side collector in [`server/collector`](/home/raniel/proxy-setup-for-me/server/collector/README.md). It records CLIProxyAPI usage events by `auth_index`, samples provider quota after an account reaches a request threshold, and serves a browser dashboard. This avoids requiring the Android app for history collection.
+Server-side usage and quota history can be collected with [CPA Usage Keeper](https://github.com/Willxup/cpa-usage-keeper), which provides its own browser dashboard and persistent history. The Android app keeps its local Burn Rate view and opens Keeper from that screen.
 
 The app is intended for personal monitoring over a trusted network such as Tailscale. It does not proxy chat requests or invoke model inference.
 
@@ -15,9 +15,9 @@ The app is intended for personal monitoring over a trusted network such as Tails
 - Toggle a credential's disabled state through the Management API.
 - Keep the management key encrypted with an AES-256-GCM key held by Android Keystore.
 
-## Server-side collector
+## Server-side history
 
-The collector is separate from the Android application and uses Python 3.11+ with no third-party packages. It must be the only consumer of CLIProxyAPI's consuming usage queue. See [`server/collector/README.md`](/home/raniel/proxy-setup-for-me/server/collector/README.md) for environment variables, Docker deployment, and the dashboard URL.
+Deploy Keeper beside CLIProxyAPI using its [existing CPA deployment guide](https://github.com/Willxup/cpa-usage-keeper#keeper-only). Enable usage statistics in CLIProxyAPI and configure Keeper's CPA URL, management key, and its own login password. When Keeper is deployed with other usage collectors, use subscription mode as documented by Keeper to avoid usage gaps. The current server deployment refreshes quota for all supported accounts every minute; Keeper does not schedule a targeted refresh exactly one minute after each account's reset. The app's Burn Rate chart contains local samples and links to Keeper for server-collected history.
 
 ## Requirements
 

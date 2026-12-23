@@ -1,5 +1,7 @@
 package com.cliproxy.monitor.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -28,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -44,8 +48,9 @@ import com.cliproxy.monitor.overview.QuotaHistoryPoint
 import kotlinx.coroutines.delay
 
 @Composable
-fun BurnRateScreen(controller: DashboardController, modifier: Modifier = Modifier) {
+fun BurnRateScreen(controller: DashboardController, keeperUrl: String? = null, modifier: Modifier = Modifier) {
     val state by controller.state.collectAsState()
+    val context = LocalContext.current
     LaunchedEffect(controller) { controller.refreshIfNeeded() }
     LaunchedEffect(controller, state.autoRefreshIntervalMs) {
         val interval = state.autoRefreshIntervalMs
@@ -83,6 +88,19 @@ fun BurnRateScreen(controller: DashboardController, modifier: Modifier = Modifie
             listOf("24 hours", "7 days", "30 days").forEach { option ->
                 FilterChip(selected = range == option, onClick = { range = option }, label = { Text(option) })
             }
+        }
+
+        if (keeperUrl != null) {
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(keeperUrl)))
+            }) {
+                Text("Open CPA Usage Keeper")
+            }
+            Text(
+                "Keeper collects server-side usage and quota history. This chart shows samples collected while this app refreshes.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         val grouped = remember(visibleHistory) { visibleHistory.groupBy { it.providerLabel to it.quotaLabel } }

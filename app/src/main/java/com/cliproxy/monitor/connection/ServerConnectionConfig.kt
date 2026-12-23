@@ -40,18 +40,25 @@ data class ServerConnectionConfig(
         return "${scheme.schemeName}://$formattedHost:$port"
     }
 
-    /** Default browser/API endpoint exposed by the optional server-side collector. */
-    fun collectorBaseUrl(): String {
+    /** CPA Usage Keeper browser dashboard hosted alongside the proxy. */
+    fun keeperBaseUrl(): String {
         val trimmedHost = host.trim().trimEnd('/')
         val formattedHost = if (trimmedHost.contains(':') && !trimmedHost.startsWith("[")) "[$trimmedHost]" else trimmedHost
-        return "${scheme.schemeName}://$formattedHost:${COLLECTOR_PORT}"
+        return "${scheme.schemeName}://$formattedHost:${KEEPER_PORT}"
     }
 
     companion object {
         const val DEFAULT_PORT: Int = 8317
-        const val COLLECTOR_PORT: Int = 8787
+        const val KEEPER_PORT: Int = 8787
         const val MIN_PORT: Int = 1
         const val MAX_PORT: Int = 65535
+
+        fun keeperBaseUrlFor(proxyBaseUrl: String): String? = runCatching {
+            val uri = URI(proxyBaseUrl)
+            val connectionScheme = ConnectionScheme.fromSchemeName(uri.scheme) ?: return null
+            val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
+            ServerConnectionConfig(connectionScheme, host, KEEPER_PORT).keeperBaseUrl()
+        }.getOrNull()
     }
 }
 

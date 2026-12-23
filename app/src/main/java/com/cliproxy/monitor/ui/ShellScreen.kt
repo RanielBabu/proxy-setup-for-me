@@ -55,6 +55,7 @@ fun CLIProxyMonitorApp(
     dashboardController: DashboardController = rememberPreviewDashboardController(),
 ) {
     val shellState by shellController.state.collectAsState()
+    val dashboardState by dashboardController.state.collectAsState()
 
     BackHandler(enabled = shellState.currentDestination != AppDestination.Dashboard) {
         shellController.navigateBack()
@@ -137,7 +138,13 @@ fun CLIProxyMonitorApp(
                 )
             }
             AppDestination.BurnRate -> {
-                BurnRateScreen(controller = dashboardController, modifier = contentModifier)
+                BurnRateScreen(
+                    controller = dashboardController,
+                    keeperUrl = dashboardState.serverBaseUrl?.let { source ->
+                        com.cliproxy.monitor.connection.ServerConnectionConfig.keeperBaseUrlFor(source)
+                    },
+                    modifier = contentModifier,
+                )
             }
         }
     }

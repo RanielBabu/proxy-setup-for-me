@@ -3,7 +3,6 @@ package com.cliproxy.monitor.overview
 import com.cliproxy.monitor.connection.ConnectionRepository
 import com.cliproxy.monitor.connection.ServerConnectionConfig
 import com.cliproxy.monitor.network.CliProxyOverviewClient
-import com.cliproxy.monitor.network.CollectorHistoryClient
 import com.cliproxy.monitor.network.CredentialStatusUpdateResult
 import com.cliproxy.monitor.network.OverviewFetchResult
 import kotlinx.coroutines.CoroutineScope
@@ -97,7 +96,6 @@ class SharedPreferencesDashboardPreferences(context: android.content.Context) : 
 class DashboardController(
     private val repository: ConnectionRepository,
     private val overviewClient: CliProxyOverviewClient,
-    private val collectorClient: CollectorHistoryClient? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val cache: DashboardCache = EmptyDashboardCache,
     private val preferences: DashboardPreferences? = null,
@@ -164,25 +162,10 @@ class DashboardController(
                     snapshot = result.snapshot,
                 )
                 applyQuotaResult(config = config, result = quotaResult)
-                mergeCollectorHistory(config, managementKey)
             } else {
                 applyFetchResult(config = config, result = result)
             }
         }
-    }
-
-    private suspend fun mergeCollectorHistory(config: ServerConnectionConfig, managementKey: String) {
-        val remote = collectorClient?.fetchHistory(config, managementKey)?.takeIf { it.isNotEmpty() } ?: return
-        _state.update { current ->
-            current.copy(
-                quotaHistory = (current.quotaHistory + remote)
-                    .distinctBy { "${it.seriesKey}:${it.sampledAtEpochMs}" }
-                    .filter { it.sampledAtEpochMs >= clock() - QUOTA_HISTORY_RETENTION_MS }
-                    .sortedBy { it.sampledAtEpochMs }
-                    .takeLast(MAX_QUOTA_HISTORY_POINTS),
-            )
-        }
-        cache.save(_state.value.toCacheSnapshot(config.baseUrl()))
     }
 
     fun toggleCredential(credential: CredentialCardUiModel) {

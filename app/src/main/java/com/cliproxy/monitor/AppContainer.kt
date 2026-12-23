@@ -7,9 +7,7 @@ import com.cliproxy.monitor.connection.ConnectionRepository
 import com.cliproxy.monitor.connection.SharedPreferencesConnectionSettingsStore
 import com.cliproxy.monitor.network.CliProxyConnectionClient
 import com.cliproxy.monitor.network.CliProxyOverviewClient
-import com.cliproxy.monitor.network.CollectorHistoryClient
 import com.cliproxy.monitor.network.OkHttpCliProxyApiClient
-import com.cliproxy.monitor.network.OkHttpCollectorHistoryClient
 import com.cliproxy.monitor.overview.DashboardController
 import com.cliproxy.monitor.overview.SharedPreferencesDashboardCache
 import com.cliproxy.monitor.overview.SharedPreferencesDashboardPreferences
@@ -42,8 +40,6 @@ class AppContainer(context: Context) {
     val overviewClient: CliProxyOverviewClient
         get() = okHttpApiClient
 
-    private val collectorClient: CollectorHistoryClient by lazy { OkHttpCollectorHistoryClient() }
-
     val shellController: ShellController by lazy {
         ShellController()
     }
@@ -60,7 +56,6 @@ class AppContainer(context: Context) {
         DashboardController(
             repository = connectionRepository,
             overviewClient = overviewClient,
-            collectorClient = collectorClient,
             cache = SharedPreferencesDashboardCache(appContext),
             preferences = SharedPreferencesDashboardPreferences(appContext),
             scope = appScope,
